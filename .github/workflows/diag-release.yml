@@ -139,6 +139,7 @@ jobs:
             DIAG_MODE=gacha timeout 900 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_gacha.txt 2>&1
             grep -a 'DIAG_GACHA\|DIAG_CHROME' /mnt/w/play_gacha.txt | cut -c1-500 | head -60
             grep -a -n 'SCRIPT ERROR' -A3 /mnt/w/play_gacha.txt | head -30
+            if [ "${{ inputs.only }}" = "gacha" ]; then exit 0; fi
           fi
           if [ "${{ inputs.only }}" = "bossvis" ]; then
             DIAG_MODE=bossvis timeout 1700 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_bossvis.txt 2>&1
