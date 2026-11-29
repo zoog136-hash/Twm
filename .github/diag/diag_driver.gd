@@ -277,6 +277,54 @@ func _report_boss_visual(monster: Node, slot: Dictionary) -> void:
 	if drawn == 0: _bv_invisible += 1
 	printerr(line)
 
+## Skill card draw display: opens the original 스킬 카드 뽑기 result window
+## with 10 real deck cards, opens every card, waits, then reports which cells
+## mounted a face and an icon, and each card's icon lookup.
+var _gacha_stage: int = 0
+var _gacha_at: int = 0
+func _gacha_step(world: Node, now: int) -> void:
+	if _combat_done: return
+	var hud: Variant = world.get("hud")
+	if hud == null: return
+	if _gacha_stage == 0:
+		var rows: Script = load("res://scripts/resources/current523_definition_rows.gd")
+		var ids: Variant = rows.call("column", "BuffCard", "ID")
+		var skill_cards: Object = world.get("skill_cards523")
+		var picked: Array = []
+		var icon_lib: Script = load("res://scripts/ui/original_ui/source_main_skill_card_window.gd")
+		for value: Variant in ids:
+			var card: Dictionary = skill_cards.call("card", int(value))
+			if card.is_empty() or int(card.get("SpellClassID", 0)) <= 0: continue
+			var info: Dictionary = icon_lib.call("spell_icon", int(card.SpellClassID))
+			if picked.size() < 10: picked.append({"source_buff_card_id": int(value), "item_class_id": 1})
+			if picked.size() <= 10: printerr("DIAG_GACHA_CARD id=%d spell=%d name=%s icon_ok=%s icon=%s" % [int(value), int(card.SpellClassID), str(skill_cards.call("card_name", int(value))), str(info.get("ok", false)), JSON.stringify(info).left(200)])
+			if picked.size() >= 10: break
+		hud.call("present_skill_card_draw", picked, "진단 스킬 카드")
+		_gacha_stage = 1
+		_gacha_at = now
+		return
+	var controller: Variant = hud.get("original_main_ui_controller")
+	var window: Variant = controller.call("feature_window", "card_gacha_result") if controller != null else null
+	if _gacha_stage == 1 and now - _gacha_at > 3000:
+		printerr("DIAG_GACHA window=%s open=%s status=%s" % [str(window != null), str(window.call("is_open") if window != null else false), JSON.stringify(hud.get("original_main_ui_status").get("card_gacha_result_window", {})).left(300)])
+		if window != null: printerr("DIAG_GACHA open_all=%s" % JSON.stringify(window.call("open_all")))
+		_gacha_stage = 2
+		_gacha_at = now
+		return
+	if _gacha_stage == 2 and now - _gacha_at > 5000:
+		var scene: Variant = window.get("_scene") if window != null else null
+		var faces: Array = []
+		if scene is Node: _collect_named(scene, "SkillCardResultFace", faces)
+		printerr("DIAG_GACHA faces=%d" % faces.size())
+		for face: Node in faces:
+			printerr("DIAG_GACHA face parent=%s visible=%s drawn=%d" % [str(face.get_parent().name), str(face.is_visible_in_tree()), _visible_textured(face)])
+		_gacha_stage = 3
+		_combat_done = true
+
+func _collect_named(node: Node, name: String, out: Array) -> void:
+	if node.name == name: out.append(node)
+	for child: Node in node.get_children(): _collect_named(child, name, out)
+
 var _win_last: int = 0
 var _win_open_at: int = 0
 var _win_name: String = ""
@@ -559,10 +607,12 @@ func _process(_delta: float) -> void:
 			_skills_step(scene, now)
 		elif entered and OS.get_environment("DIAG_MODE") == "bossvis" and not get_tree().paused and now - _sweep_started > 8000:
 			_boss_visual_step(scene, now)
-		elif entered and OS.get_environment("DIAG_SKIP_WINDOWS") != "1" and not OS.get_environment("DIAG_MODE") in ["combat", "skills", "bossvis"] and not get_tree().paused and now - _sweep_started > 15000 and _win_index < WINDOWS.size() and now - _win_last > 2500:
+		elif entered and OS.get_environment("DIAG_MODE") == "gacha" and now - _sweep_started > 8000:
+			_gacha_step(scene, now)
+		elif entered and OS.get_environment("DIAG_SKIP_WINDOWS") != "1" and not OS.get_environment("DIAG_MODE") in ["combat", "skills", "bossvis", "gacha"] and not get_tree().paused and now - _sweep_started > 15000 and _win_index < WINDOWS.size() and now - _win_last > 2500:
 			_win_last = now
 			_window_step(scene)
-		if now - world_at >= int(PLAY_SECONDS * 1000.0) and OS.get_environment("DIAG_MODE") != "pixels" and not (OS.get_environment("DIAG_MODE") in ["skills", "bossvis"] and not _combat_done):
+		if now - world_at >= int(PLAY_SECONDS * 1000.0) and OS.get_environment("DIAG_MODE") != "pixels" and not (OS.get_environment("DIAG_MODE") in ["skills", "bossvis", "gacha"] and not _combat_done):
 			_say("DIAG_DONE survived %.0fs in world" % PLAY_SECONDS)
 			get_tree().quit(0)
 	if now - started > int(OS.get_environment("DIAG_TIMEOUT_S") if not OS.get_environment("DIAG_TIMEOUT_S").is_empty() else "2400") * 1000:

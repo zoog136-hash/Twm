@@ -135,6 +135,11 @@ jobs:
           cd /mnt/w/game
           # First start builds this device's caches; the timed start is the next one.
           DIAG_SKIP_WINDOWS=1 timeout 1800 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play0.txt 2>&1
+          if [ "${{ inputs.only }}" = "gacha" ] || [ "${{ inputs.only }}" = "bossvis" ]; then
+            DIAG_MODE=gacha timeout 900 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_gacha.txt 2>&1
+            grep -a 'DIAG_GACHA' /mnt/w/play_gacha.txt | cut -c1-500 | head -60
+            grep -a -n 'SCRIPT ERROR' -A3 /mnt/w/play_gacha.txt | head -30
+          fi
           if [ "${{ inputs.only }}" = "bossvis" ]; then
             DIAG_MODE=bossvis timeout 1700 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_bossvis.txt 2>&1
             grep -a 'bossvis\|DIAG_BOSSVIS' /mnt/w/play_bossvis.txt | cut -c1-900 | head -120
