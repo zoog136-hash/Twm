@@ -148,7 +148,10 @@ jobs:
             stages() { grep -a 'BOOT_PROGRESS' "$1" | grep -a ' ev=end ' | sed -E 's/^.* t=([0-9]+) ev=end stage=([^ ]+)( table=([^ ]+))?.* ms=([0-9]+).*$/\1 \2 \4 \5/' | awk '$NF>=300' | head -120; }
             DIAG_SKIP_WINDOWS=1 timeout 1800 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_warm.txt 2>&1
             cd /mnt/w/game2
-            DIAG_SKIP_WINDOWS=1 timeout 2400 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_update.txt 2>&1
+            TWILIGHT_NATIVE_REGISTER_PROFILE=1 DIAG_SKIP_WINDOWS=1 timeout 2400 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_update.txt 2>&1
+            echo "----- item_register / template lines (update)"
+            grep -a 'BOOT_PROGRESS' /mnt/w/play_update.txt | grep -a 'item_register\|item_templates\|template\|shop_model\|weight_index\|field_services' | cut -c1-900 | head -40
+            grep -a 'NATIVE_REGISTER\|register_profile\|REGISTER_PROFILE' /mnt/w/play_update.txt | cut -c1-900 | head -40
             echo "----- performance reports (worst frames)"
             find "$HOME/.local/share/godot/app_userdata" -name 'TWILIGHT-performance-*.json' -printf '%T@ %p\n' 2>/dev/null | sort -n | cut -d' ' -f2- | while read -r report; do
               python3 - "$report" <<'PY'
