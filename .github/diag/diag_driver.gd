@@ -362,7 +362,21 @@ func _gacha_step(world: Node, now: int) -> void:
 			printerr("DIAG_GACHA face parent=%s visible=%s drawn=%d" % [str(face.get_parent().name), str(face.is_visible_in_tree()), _visible_textured(face)])
 			var probe: Array = []
 			_probe_icon(face, probe)
-			printerr("DIAG_GACHA_ICON %s" % JSON.stringify(probe).left(900))
+			printerr("DIAG_GACHA_ICON %s" % JSON.stringify(probe).left(300))
+			var chain: Array = []
+			var cur: Node = face
+			var guard: int = 0
+			while cur != null and guard < 9:
+				if cur is CanvasItem:
+					var ci: CanvasItem = cur
+					chain.append("%s m=%s sm=%s v=%s z=%d mat=%s" % [str(ci.name), str(ci.modulate), str(ci.self_modulate), str(ci.visible), int(ci.z_index) if ci is Node2D else 0, str(ci.material != null)])
+				cur = cur.get_parent()
+				guard += 1
+			printerr("DIAG_GACHA_CHAIN %s" % " | ".join(chain))
+			var sibs: Array = []
+			for c: Node in face.get_parent().get_children():
+				if c is CanvasItem: sibs.append("%s v=%s m=%s z=%d" % [str(c.name), str((c as CanvasItem).visible), str((c as CanvasItem).modulate.a), int((c as Node2D).z_index) if c is Node2D else 0])
+			printerr("DIAG_GACHA_SIBS %s" % " | ".join(sibs))
 		_gacha_stage = 3
 		_combat_done = true
 
