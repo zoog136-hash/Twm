@@ -149,6 +149,18 @@ jobs:
             DIAG_SKIP_WINDOWS=1 timeout 1800 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_warm.txt 2>&1
             cd /mnt/w/game2
             DIAG_SKIP_WINDOWS=1 timeout 2400 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_update.txt 2>&1
+            echo "----- performance reports (worst frames)"
+            find "$HOME/.local/share/godot/app_userdata" -name 'TWILIGHT-performance-*.json' -printf '%T@ %p\n' 2>/dev/null | sort -n | cut -d' ' -f2- | while read -r report; do
+              python3 - "$report" <<'PY'
+          import json, sys
+          data = json.load(open(sys.argv[1]))
+          log = data.get("hitch_log", {})
+          print("REPORT", sys.argv[1].rsplit("/", 1)[-1], "frames", log.get("frames"), "over_33ms", log.get("over_33ms"))
+          for w in sorted(log.get("worst", []), key=lambda w: w.get("frame", 0))[:12]:
+              details = " ".join("%s=%d" % (d[0], d[1]) for d in w.get("details", [])[:8])
+              print("  frame=%d at=%ss ms=%d sections=%s | %s" % (w.get("frame", 0), w.get("at_s"), w.get("ms", 0), w.get("sections", [])[:4], details))
+          PY
+            done
             for run in play0 play_warm play_update; do
               echo "----- $run: world/entered"; grep -a 'world scene ready\|entered game' /mnt/w/$run.txt | head -2
               echo "--- $run boot stages over 300 ms: t stage table ms"; stages /mnt/w/$run.txt
