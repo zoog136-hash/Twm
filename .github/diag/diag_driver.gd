@@ -287,6 +287,23 @@ func _gacha_step(world: Node, now: int) -> void:
 	var hud: Variant = world.get("hud")
 	if hud == null: return
 	if _gacha_stage == 0:
+		var chrome: Variant = hud.get("_source_chrome")
+		if chrome is Dictionary:
+			for key: String in ["frame", "well", "dialog"]:
+				var box: Variant = chrome.get(key)
+				if box is StyleBoxTexture and box.texture != null:
+					var image: Image = box.texture.get_image()
+					if image != null and not image.is_empty():
+						if image.is_compressed(): image.decompress()
+						var total := Color(0, 0, 0, 0)
+						var count: int = 0
+						for y: int in range(0, image.get_height(), maxi(1, image.get_height() / 24)):
+							for x: int in range(0, image.get_width(), maxi(1, image.get_width() / 24)):
+								var c: Color = image.get_pixel(x, y)
+								total += Color(c.r * c.a, c.g * c.a, c.b * c.a, c.a)
+								count += 1
+						printerr("DIAG_CHROME %s size=%s avg_rgb=(%.2f,%.2f,%.2f) avg_alpha=%.2f" % [key, str(image.get_size()), total.r / max(total.a, 0.001), total.g / max(total.a, 0.001), total.b / max(total.a, 0.001), total.a / max(count, 1)])
+				else: printerr("DIAG_CHROME %s missing" % key)
 		var rows: Script = load("res://scripts/resources/current523_definition_rows.gd")
 		var ids: Variant = rows.call("column", "BuffCard", "ID")
 		var skill_cards: Object = world.get("skill_cards523")
