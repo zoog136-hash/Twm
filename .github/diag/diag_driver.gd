@@ -362,14 +362,14 @@ func _gacha_step(world: Node, now: int) -> void:
 			printerr("DIAG_GACHA face parent=%s visible=%s drawn=%d" % [str(face.get_parent().name), str(face.is_visible_in_tree()), _visible_textured(face)])
 			var probe: Array = []
 			_probe_icon(face, probe)
-			printerr("DIAG_GACHA_ICON %s" % JSON.stringify(probe).left(300))
+			printerr("DIAG_GACHA_ICON %s" % JSON.stringify(probe.slice(0, 3)))
 			var chain: Array = []
-			var cur: Node = face
+			var cur: Node = face.get_parent()
 			var guard: int = 0
 			while cur != null and guard < 9:
 				if cur is CanvasItem:
 					var ci: CanvasItem = cur
-					chain.append("%s m=%s sm=%s v=%s z=%d mat=%s" % [str(ci.name), str(ci.modulate), str(ci.self_modulate), str(ci.visible), int(ci.z_index) if ci is Node2D else 0, str(ci.material != null)])
+					chain.append("%s v=%s disp=%s rgba=%s" % [str(ci.name), str(ci.visible), str(ci.get_meta("source_display_color", "-")), str(ci.get_meta("source_rgba", "-"))])
 				cur = cur.get_parent()
 				guard += 1
 			printerr("DIAG_GACHA_CHAIN %s" % " | ".join(chain))
@@ -762,7 +762,7 @@ func _probe_icon(node: Node, out: Array) -> void:
 	if node.has_meta("source_sprite"):
 		var sp: Variant = node.get_meta("source_sprite")
 		var tex: Variant = sp.texture if sp is Sprite2D else null
-		out.append({"n": str(node.name), "vis": node.visible, "tree": node.is_visible_in_tree(), "pending": node.get_meta("source_asset_pending", null), "tex": str(tex.get_size()) if tex is Texture2D else "null", "mat": str(sp.material != null) if sp is Sprite2D else "-", "mod": str(sp.self_modulate) if sp is Sprite2D else "-", "scale": str((node as Node2D).global_scale) if node is Node2D else "-", "scene": node.has_meta("source_asset_scene")})
+		out.append({"n": str(node.name), "vis": node.visible, "tree": node.is_visible_in_tree(), "pending": node.get_meta("source_asset_pending", null), "tex": str(tex.get_size()) if tex is Texture2D else "null", "mat": str(sp.material != null) if sp is Sprite2D else "-", "mod": str(sp.self_modulate) if sp is Sprite2D else "-", "scale": str((node as Node2D).global_scale) if node is Node2D else "-", "scene": node.has_meta("source_asset_scene"), "disp": str(node.get_meta("source_display_color", "none")), "rgba": str(node.get_meta("source_rgba", "none"))})
 	for child: Node in node.get_children(): _probe_icon(child, out)
 
 func _dump_parents(node: Dictionary, target: int, chain: Array) -> bool:
