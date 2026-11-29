@@ -190,6 +190,84 @@ func _grant_big_bag(world: Node) -> void:
 		if supply.call("commit", world, batch, {"kind": "twilight_debug_catalog", "initial_level_origin": "twilight_debug_default_zero"}): ok += batch.size()
 	_say("bigbag granted %d of %d picked in %d ms, inventory=%d instances=%d" % [ok, picked.size(), Time.get_ticks_msec() - t0, (world.get("inventory") as Dictionary).size(), (world.get("item_instances") as Dictionary).size() if world.get("item_instances") is Dictionary else -1])
 
+## Boss visibility mode: spawns every boss slot of the map once, keeps the
+## player beside it for 3 s, then prints what its view actually shows.
+var _bv_slots: Array = []
+var _bv_index: int = 0
+var _bv_seen_at: int = -1
+var _bv_tries: int = 0
+var _bv_done: bool = false
+var _bv_invisible: int = 0
+func _boss_visual_step(world: Node, now: int) -> void:
+	if _bv_done: return
+	var population: Variant = world.get("field_population")
+	if population == null: return
+	var slots: Variant = population.get("slots")
+	var field: Variant = population.get("field")
+	if _bv_slots.is_empty():
+		var seen: Dictionary = {}
+		for slot: Dictionary in slots:
+			var region: Dictionary = slot.get("region", {})
+			if str(region.get("mode", "normal")) != "boss" or not region.get("source_rect") is Rect2i: continue
+			var key: String = str(region.get("monster_types", []))
+			if seen.has(key): continue
+			seen[key] = true
+			_bv_slots.append(slot)
+		_say("bossvis: %d boss kinds" % _bv_slots.size())
+		if _bv_slots.is_empty():
+			_bv_done = true
+			return
+	if _bv_index >= _bv_slots.size():
+		_say("bossvis done: %d bosses, %d invisible" % [_bv_slots.size(), _bv_invisible])
+		_bv_done = true
+		_combat_done = true
+		return
+	var slot: Dictionary = _bv_slots[_bv_index]
+	var player: Node2D = world.get("player")
+	var monster: Variant = slot.get("monster")
+	if is_instance_valid(monster) and not monster.dead:
+		player.global_position = monster.global_position + Vector2(60, 0)
+		if _bv_seen_at < 0:
+			_bv_seen_at = now
+			return
+		if now - _bv_seen_at < 3000: return
+		_report_boss_visual(monster, slot)
+		_bv_index += 1
+		_bv_seen_at = -1
+		_bv_tries = 0
+		return
+	if _bv_tries >= 40:
+		printerr("DIAG_BOSSVIS_NOSPAWN %s hold=%s" % [str(slot.region.get("monster_types", [])), str(slot.get("patch523_spawn_hold", ""))])
+		_bv_index += 1
+		_bv_tries = 0
+		return
+	_bv_tries += 1
+	var rect: Rect2i = slot.region.source_rect
+	player.global_position = field.coordinates.to_world(Vector2(rect.get_center()))
+	slot["remaining"] = 0.0
+	population.call("_spawn_slot", slot)
+
+func _visible_textured(node: Node) -> int:
+	var count: int = 0
+	if node is CanvasItem and not (node as CanvasItem).is_visible_in_tree(): return 0
+	if node is Sprite2D and (node as Sprite2D).texture != null and (node as Sprite2D).modulate.a > 0.05: count += 1
+	if node is AnimatedSprite2D and (node as AnimatedSprite2D).sprite_frames != null: count += 1
+	if node is TextureRect and (node as TextureRect).texture != null: count += 1
+	for child: Node in node.get_children(): count += _visible_textured(child)
+	return count
+
+func _report_boss_visual(monster: Node, slot: Dictionary) -> void:
+	var view: Variant = monster.get("source_m_view")
+	var drawn: int = _visible_textured(monster)
+	var record: Variant = monster.get("record")
+	var name: String = str(record.get("name", "")) if record is Dictionary else ""
+	var sprite_id: String = str(record.get("source_sprite_id", record.get("sprite_id", ""))) if record is Dictionary else ""
+	var line: String = "DIAG_BOSSVIS %s name=%s sprite=%s drawn=%d visible=%s alpha=%.2f view=%s" % [str(slot.region.get("monster_types", [])), name, sprite_id, drawn, str(monster.is_visible_in_tree()), float(monster.modulate.a), str(is_instance_valid(view))]
+	if is_instance_valid(view):
+		line += " view_visible=%s cooked_state=%s bank=%s selection=%s frame=%s child_problem=%s" % [str(view.is_visible_in_tree()), str(view.get("_cooked_state")), JSON.stringify(view.get("reference_bank_status")).left(220), JSON.stringify(view.get("source_selection_status")).left(220), JSON.stringify(view.get("_reference_frame_status")).left(220), JSON.stringify(view.get("_reference_child_problem")).left(160)]
+	if drawn == 0: _bv_invisible += 1
+	printerr(line)
+
 var _win_last: int = 0
 var _win_open_at: int = 0
 var _win_name: String = ""
@@ -470,10 +548,12 @@ func _process(_delta: float) -> void:
 			_combat_step(scene, now)
 		elif entered and OS.get_environment("DIAG_MODE") == "skills" and not get_tree().paused and now - _sweep_started > 8000:
 			_skills_step(scene, now)
-		elif entered and OS.get_environment("DIAG_SKIP_WINDOWS") != "1" and not OS.get_environment("DIAG_MODE") in ["combat", "skills"] and not get_tree().paused and now - _sweep_started > 15000 and _win_index < WINDOWS.size() and now - _win_last > 2500:
+		elif entered and OS.get_environment("DIAG_MODE") == "bossvis" and not get_tree().paused and now - _sweep_started > 8000:
+			_boss_visual_step(scene, now)
+		elif entered and OS.get_environment("DIAG_SKIP_WINDOWS") != "1" and not OS.get_environment("DIAG_MODE") in ["combat", "skills", "bossvis"] and not get_tree().paused and now - _sweep_started > 15000 and _win_index < WINDOWS.size() and now - _win_last > 2500:
 			_win_last = now
 			_window_step(scene)
-		if now - world_at >= int(PLAY_SECONDS * 1000.0) and OS.get_environment("DIAG_MODE") != "pixels" and not (OS.get_environment("DIAG_MODE") == "skills" and not _combat_done):
+		if now - world_at >= int(PLAY_SECONDS * 1000.0) and OS.get_environment("DIAG_MODE") != "pixels" and not (OS.get_environment("DIAG_MODE") in ["skills", "bossvis"] and not _combat_done):
 			_say("DIAG_DONE survived %.0fs in world" % PLAY_SECONDS)
 			get_tree().quit(0)
 	if now - started > int(OS.get_environment("DIAG_TIMEOUT_S") if not OS.get_environment("DIAG_TIMEOUT_S").is_empty() else "2400") * 1000:

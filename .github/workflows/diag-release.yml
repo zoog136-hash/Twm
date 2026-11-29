@@ -135,6 +135,12 @@ jobs:
           cd /mnt/w/game
           # First start builds this device's caches; the timed start is the next one.
           DIAG_SKIP_WINDOWS=1 timeout 1800 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play0.txt 2>&1
+          if [ "${{ inputs.only }}" = "bossvis" ]; then
+            DIAG_MODE=bossvis timeout 1700 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_bossvis.txt 2>&1
+            grep -a 'bossvis\|DIAG_BOSSVIS' /mnt/w/play_bossvis.txt | cut -c1-900 | head -120
+            grep -a -n 'SCRIPT ERROR' -A3 /mnt/w/play_bossvis.txt | head -30
+            exit 0
+          fi
           if [ "${{ inputs.only }}" = "bigbag" ]; then
             DIAG_MODE=bag DIAG_BIGBAG=1 timeout 1500 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_bigbag.txt 2>&1
             grep -a 'bigbag\|DIAG_WIN' /mnt/w/play_bigbag.txt | head -24 | cut -c1-220
