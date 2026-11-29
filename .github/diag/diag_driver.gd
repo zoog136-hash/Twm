@@ -266,7 +266,14 @@ func _report_boss_visual(monster: Node, slot: Dictionary) -> void:
 	if is_instance_valid(view):
 		line += " view_visible=%s cooked_state=%s bank=%s selection=%s frame=%s child_problem=%s" % [str(view.is_visible_in_tree()), str(view.get("_cooked_state")), JSON.stringify(view.get("reference_bank_status")).left(220), JSON.stringify(view.get("source_selection_status")).left(220), JSON.stringify(view.get("_reference_frame_status")).left(220), JSON.stringify(view.get("_reference_child_problem")).left(160)]
 	if not is_instance_valid(view):
-		line += " selection=%s only=%s npc=%s" % [JSON.stringify(monster.get_meta("current523_source_bank_selection", {})).left(600), JSON.stringify(monster.get_meta("current523_source_only_visual", {})).left(200), str(monster.get("source_m_npc_id"))]
+		var sel: Dictionary = monster.get_meta("current523_source_bank_selection", {})
+		var brief: Dictionary = {}
+		for key: String in ["ok", "status", "reason", "selection_phase", "error", "missing", "action", "role", "bank_error", "sprite", "source_only"]:
+			if sel.has(key): brief[key] = sel[key]
+		var other_keys: Array = []
+		for key: Variant in sel.keys():
+			if not brief.has(key): other_keys.append(key)
+		line += " npc=%s sel=%s keys=%s" % [str(monster.get("source_m_npc_id")), JSON.stringify(brief).left(500), JSON.stringify(other_keys).left(400)]
 	if drawn == 0: _bv_invisible += 1
 	printerr(line)
 
