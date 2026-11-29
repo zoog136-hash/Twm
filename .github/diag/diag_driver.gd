@@ -197,6 +197,15 @@ func _grant_big_bag(world: Node) -> void:
 			world.call(name)
 			spans.append(Time.get_ticks_usec() - t1)
 		_say("bigbag hud %s usec=%s" % [name, str(spans)])
+	var hud_trace := FileAccess.open("/mnt/w/fn_hud.txt", FileAccess.WRITE)
+	Engine.set_meta(&"diag_trace", hud_trace)
+	for name: String in ["_update_hud", "_publish_timed_buff_hud"]:
+		hud_trace.store_line("DIAG_TRACE begin hud_%s" % name)
+		hud_trace.store_line("FN %d diag:%s" % [Time.get_ticks_usec(), name])
+		world.call(name)
+		hud_trace.store_line("FN %d diag:done" % Time.get_ticks_usec())
+	Engine.remove_meta(&"diag_trace")
+	hud_trace.close()
 
 ## Boss visibility mode: spawns every boss slot of the map once, keeps the
 ## player beside it for 3 s, then prints what its view actually shows.
