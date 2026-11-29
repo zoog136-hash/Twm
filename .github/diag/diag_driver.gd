@@ -304,6 +304,22 @@ func _gacha_step(world: Node, now: int) -> void:
 								count += 1
 						printerr("DIAG_CHROME %s size=%s avg_rgb=(%.2f,%.2f,%.2f) avg_alpha=%.2f" % [key, str(image.get_size()), total.r / max(total.a, 0.001), total.g / max(total.a, 0.001), total.b / max(total.a, 0.001), total.a / max(count, 1)])
 				else: printerr("DIAG_CHROME %s missing" % key)
+		var ctl0: Variant = hud.get("original_main_ui_controller")
+		var pack_ui: Variant = ctl0.get("_pack") if ctl0 != null else null
+		if pack_ui == null and ctl0 != null: pack_ui = ctl0.get("source_pack")
+		printerr("DIAG_CHROME pack=%s" % str(pack_ui))
+		var REVIEWP: Script = load("res://scripts/ui/original_ui/source_awakening_result_pack.gd")
+		var review_pack: Variant = REVIEWP.call("resolve", pack_ui, "UI/CommonUi/Common_MessageBox.csb") if pack_ui != null else null
+		if review_pack != null:
+			var tree: Dictionary = review_pack.scene("UI/CommonUi/Common_MessageBox.csb").get("nodeTree", {})
+			var SceneS: Script = load("res://scripts/ui/original_ui/sprite_scene.gd")
+			for off: int in [6948, 8940]:
+				var nd: Dictionary = SceneS.call("_node_at_offset", tree, off)
+				var opts: Dictionary = nd.get("options", {}).duplicate(true)
+				var children: Array = opts.get("children", [])
+				opts.erase("children")
+				printerr("DIAG_CHROME node %d class=%s opts=%s" % [off, str(nd.get("classname")), JSON.stringify(opts).left(1500)])
+			_dump_parents(tree, 6948, [])
 		var rows: Script = load("res://scripts/resources/current523_definition_rows.gd")
 		var ids: Variant = rows.call("column", "BuffCard", "ID")
 		var skill_cards: Object = world.get("skill_cards523")
@@ -341,6 +357,7 @@ func _gacha_step(world: Node, now: int) -> void:
 		var faces: Array = []
 		if scene is Node: _collect_named(scene, "SkillCardResultFace", faces)
 		printerr("DIAG_GACHA faces=%d" % faces.size())
+		_shot("gacha_result")
 		for face: Node in faces:
 			printerr("DIAG_GACHA face parent=%s visible=%s drawn=%d" % [str(face.get_parent().name), str(face.is_visible_in_tree()), _visible_textured(face)])
 			var probe: Array = []
@@ -733,3 +750,24 @@ func _probe_icon(node: Node, out: Array) -> void:
 		var tex: Variant = sp.texture if sp is Sprite2D else null
 		out.append({"n": str(node.name), "vis": node.visible, "tree": node.is_visible_in_tree(), "pending": node.get_meta("source_asset_pending", null), "tex": str(tex.get_size()) if tex is Texture2D else "null", "mat": str(sp.material != null) if sp is Sprite2D else "-", "mod": str(sp.self_modulate) if sp is Sprite2D else "-", "scale": str((node as Node2D).global_scale) if node is Node2D else "-", "scene": node.has_meta("source_asset_scene")})
 	for child: Node in node.get_children(): _probe_icon(child, out)
+
+func _dump_parents(node: Dictionary, target: int, chain: Array) -> bool:
+	var o: Dictionary = node.get("options", {})
+	var w: Variant = o.get("widgetOptions", o.get("nodeOptions", o))
+	var nm: String = str((w as Dictionary).get("name", "?")) if w is Dictionary else "?"
+	var col: String = str((w as Dictionary).get("color", "")) + "/" + str((w as Dictionary).get("opacity", "")) if w is Dictionary else ""
+	var here: Array = chain + [nm + "@" + str(node.get("_offset", "?")) + ":" + str(node.get("classname", "")) + ":" + col]
+	if int(node.get("_offset", -1)) == target:
+		printerr("DIAG_CHROME chain=%s" % str(here)); return true
+	for c: Variant in node.get("children", []):
+		if c is Dictionary and _dump_parents(c, target, here): return true
+	return false
+
+func _shot(label: String) -> void:
+	var dir: String = OS.get_environment("DIAG_SHOT")
+	if dir.is_empty() or DisplayServer.get_name() == "headless": return
+	var image: Image = get_viewport().get_texture().get_image()
+	if image == null: return
+	DirAccess.make_dir_recursive_absolute(dir)
+	image.save_png(dir.path_join(label + ".png"))
+	printerr("DIAG_SHOT saved %s %s" % [label, str(image.get_size())])
