@@ -812,7 +812,11 @@ func _shot(label: String) -> void:
 func _drive_lobby(lobby: Node) -> void:
 	if bool(lobby.get("busy")): return
 	var roster: Array = (lobby.get("snapshot") as Dictionary).get("characters", []) if lobby.get("snapshot") is Dictionary else []
-	_say("lobby step=%d roster=%d selected=%s" % [_lobby_step, roster.size(), str(lobby.get("selected_id"))])
+	var cat: Variant = lobby.get("catalog")
+	var st: Variant = lobby.get("status")
+	_say("lobby step=%d roster=%d selected=%s ready=%s problem=%s classes=%d status=%s snapshot_keys=%s" % [_lobby_step, roster.size(), str(lobby.get("selected_id")), str(lobby.call("_roster_ready")), str(cat.get("problem")) if cat != null else "nocat", (cat.get("classes") as Array).size() if cat != null and cat.get("classes") is Array else -1, str(st.text) if st is Label else "-", str((lobby.get("snapshot") as Dictionary).keys()) if lobby.get("snapshot") is Dictionary else "nosnap"])
+	if _lobby_step >= 6: return
+	_lobby_step += 1 if _lobby_step > 0 else 0
 	if roster.is_empty():
 		if _lobby_step == 0:
 			lobby.call("_show_creation")
