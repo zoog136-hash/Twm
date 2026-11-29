@@ -273,7 +273,7 @@ func _report_boss_visual(monster: Node, slot: Dictionary) -> void:
 		var other_keys: Array = []
 		for key: Variant in sel.keys():
 			if not brief.has(key): other_keys.append(key)
-		line += " npc=%s sel=%s keys=%s" % [str(monster.get("source_m_npc_id")), JSON.stringify(brief).left(500), JSON.stringify(other_keys).left(400)]
+		line += " npc=%s sprite=%s sel=%s ctx=%s roles=%s" % [str(monster.get("source_m_npc_id")), str(sel.get("sprite_id")), JSON.stringify(brief).left(300), JSON.stringify(sel.get("source_bank_context", {})).left(400), JSON.stringify(sel.get("roles", sel.get("role_actions", sel.get("actions", {})))).left(300)]
 	if drawn == 0: _bv_invisible += 1
 	printerr(line)
 

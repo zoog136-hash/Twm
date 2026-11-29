@@ -139,6 +139,15 @@ jobs:
             DIAG_MODE=bossvis timeout 1700 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_bossvis.txt 2>&1
             grep -a 'bossvis\|DIAG_BOSSVIS' /mnt/w/play_bossvis.txt | cut -c1-900 | head -120
             grep -a -n 'SCRIPT ERROR' -A3 /mnt/w/play_bossvis.txt | head -30
+            python3 - <<'PY'
+          import json
+          m = json.load(open('/mnt/w/x/source523/bank/manifest.json'))
+          actors = m.get('actors', {})
+          print('bank actors', len(actors), 'top keys', list(m.keys())[:20])
+          for sid in [16248, 16231, 10632, 18359, 18145, 16249, 16250]:
+              e = actors.get('sprite:%d' % sid)
+              print('sprite', sid, 'actions', sorted(e.keys(), key=lambda k: int(k) if str(k).isdigit() else 0)[:40] if isinstance(e, dict) else e)
+          PY
             exit 0
           fi
           if [ "${{ inputs.only }}" = "bigbag" ]; then
