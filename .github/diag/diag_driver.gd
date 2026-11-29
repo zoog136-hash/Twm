@@ -677,6 +677,22 @@ func _tex_breakdown(now: int) -> void:
 	for k: String in keys: total += int(groups[k][0])
 	for k: String in keys.slice(0, 16): parts.append("%s=%dMB/%d" % [k, int(groups[k][0]) / 1048576, int(groups[k][1])])
 	print("DIAG_TEX t=%d gpu=%dMB node_textures=%dMB unique=%d %s" % [now / 1000, int(Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED)) / 1048576, total / 1048576, seen.size(), " ".join(parts)])
+	var usage: Array = RenderingServer.texture_debug_usage()
+	var by: Dictionary = {}
+	var all: int = 0
+	for entry: Dictionary in usage:
+		var bytes: int = int(entry.get("bytes", 0))
+		all += bytes
+		var path: String = str(entry.get("path", ""))
+		var key: String = path.get_file().left(40) if not path.is_empty() else "%dx%d f%d" % [int(entry.get("width", 0)), int(entry.get("height", 0)), int(entry.get("format", -1))]
+		if not by.has(key): by[key] = [0, 0]
+		by[key][0] += bytes
+		by[key][1] += 1
+	var ks: Array = by.keys()
+	ks.sort_custom(func(a: String, b: String) -> bool: return int(by[a][0]) > int(by[b][0]))
+	var top: Array = []
+	for k: String in ks.slice(0, 24): top.append("%s=%.1fMB/%d" % [k, float(by[k][0]) / 1048576.0, int(by[k][1])])
+	print("DIAG_TEXRS t=%d count=%d total=%dMB %s" % [now / 1000, usage.size(), all / 1048576, " ".join(top)])
 
 func _tex_walk(node: Node, path: String, depth: int, seen: Dictionary, groups: Dictionary) -> void:
 	var here: String = path + "/" + str(node.name).left(22) if depth <= 4 else path

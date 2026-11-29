@@ -141,7 +141,7 @@ jobs:
             echo "----- non-mem lines (tail)"
             grep -av 'DIAG_MEM\|ALSA' /mnt/w/play_gl.txt | grep -a 'BOOT_PROGRESS\|DIAG\|title\|entered\|world\|ERROR\|SCRIPT' | sed 's/static_kb.*//' | cut -c1-260 | tail -70
             echo "----- texture owners"
-            grep -a 'DIAG_TEX' /mnt/w/play_gl.txt | cut -c1-1500 | tail -6
+            grep -a 'DIAG_TEXRS' /mnt/w/play_gl.txt | cut -c1-2500 | tail -4
             echo "----- texture memory over time"
             grep -a 'DIAG_MEM' /mnt/w/play_gl.txt | awk 'NR%15==1' | cut -c1-200 | head -80
             exit 0
