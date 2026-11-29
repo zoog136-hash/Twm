@@ -663,8 +663,40 @@ func _count_under(node: Node, path: String, depth: int, counts: Dictionary) -> i
 		counts[path] = int(counts.get(path, 0)) + total
 	return total
 
+var _tex_at: int = 0
+func _tex_breakdown(now: int) -> void:
+	if DisplayServer.get_name() == "headless" or now - _tex_at < 45000: return
+	_tex_at = now
+	var seen: Dictionary = {}
+	var groups: Dictionary = {}
+	_tex_walk(get_tree().root, "", 0, seen, groups)
+	var keys: Array = groups.keys()
+	keys.sort_custom(func(a: String, b: String) -> bool: return int(groups[a][0]) > int(groups[b][0]))
+	var parts: Array = []
+	var total: int = 0
+	for k: String in keys: total += int(groups[k][0])
+	for k: String in keys.slice(0, 16): parts.append("%s=%dMB/%d" % [k, int(groups[k][0]) / 1048576, int(groups[k][1])])
+	print("DIAG_TEX t=%d gpu=%dMB node_textures=%dMB unique=%d %s" % [now / 1000, int(Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED)) / 1048576, total / 1048576, seen.size(), " ".join(parts)])
+
+func _tex_walk(node: Node, path: String, depth: int, seen: Dictionary, groups: Dictionary) -> void:
+	var here: String = path + "/" + str(node.name).left(22) if depth <= 4 else path
+	for prop: String in ["texture", "normal_map"]:
+		var value: Variant = node.get(prop) if prop in node else null
+		if value is Texture2D:
+			var tex: Texture2D = value
+			var rid: RID = tex.get_rid()
+			var key: int = rid.get_id()
+			if not seen.has(key):
+				seen[key] = true
+				var bytes: int = tex.get_width() * tex.get_height() * 4
+				if not groups.has(here): groups[here] = [0, 0]
+				groups[here][0] += bytes
+				groups[here][1] += 1
+	for child: Node in node.get_children(): _tex_walk(child, here, depth + 1, seen, groups)
+
 func _mem_line(now: int) -> void:
 	_node_breakdown(now)
+	_tex_breakdown(now)
 	if now - _mem_at < 2000: return
 	_mem_at = now
 	var rss: String = ""; var hwm: String = ""
