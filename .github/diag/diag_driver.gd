@@ -464,6 +464,13 @@ func _window_step(world: Node) -> void:
 	if hud == null: return
 	if not _win_name.is_empty():
 		print("DIAG_WIN %s open_ms=%d worst_frame_ms=%d frames=%d nodes=%d res=%d" % [_win_name, _win_open_at, _win_worst, _win_frames, int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)), int(Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT))])
+		var big: Dictionary = {}
+		_win_subtrees(get_tree().root, "", big)
+		var names: Array = big.keys()
+		names.sort_custom(func(a: String, b: String) -> bool: return int(big[a]) > int(big[b]))
+		var top: Array = []
+		for k: String in names.slice(0, 12): top.append("%s=%d" % [k, int(big[k])])
+		print("DIAG_WINNODES %s %s" % [_win_name, " ".join(top)])
 		if Engine.has_meta(&"diag_trace"): (Engine.get_meta(&"diag_trace") as FileAccess).store_line("DIAG_TRACE end win%d_%s %d ms" % [_win_index, _win_name, _win_open_at])
 		hud.call("_close_workspace")
 	var list: Array = BAG_WINDOWS if OS.get_environment("DIAG_MODE") == "bag" else WINDOWS
@@ -944,3 +951,18 @@ func _drive_lobby(lobby: Node) -> void:
 		lobby.call("_complete_gender", str(lobby.get("selected_id")), 1)
 		return
 	lobby.call("_enter")
+
+## Subtrees of 150+ nodes whose children are each smaller (the leaves that
+## hold a window's node mass), keyed by their last four path names.
+func _win_subtrees(node: Node, path: String, out: Dictionary) -> int:
+	var here: String = path + "/" + str(node.name).left(20)
+	var total: int = 1
+	var child_max: int = 0
+	for child: Node in node.get_children():
+		var n: int = _win_subtrees(child, here, out)
+		total += n
+		child_max = maxi(child_max, n)
+	if total >= 150 and child_max < 150:
+		var parts: PackedStringArray = here.split("/", false)
+		out["/".join(parts.slice(maxi(0, parts.size() - 4)))] = total
+	return total
