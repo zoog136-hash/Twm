@@ -624,7 +624,30 @@ func _find_title(node: Node) -> Node:
 	return null
 
 var _mem_at: int = -100000
+var _nodes_at: int = 0
+func _node_breakdown(now: int) -> void:
+	if now - _nodes_at < 30000: return
+	_nodes_at = now
+	var counts: Dictionary = {}
+	for top: Node in get_tree().root.get_children():
+		_count_under(top, str(top.name), 0, counts)
+	var keys: Array = counts.keys()
+	keys.sort_custom(func(a: String, b: String) -> bool: return int(counts[a]) > int(counts[b]))
+	var parts: Array = []
+	for k: String in keys.slice(0, 14): parts.append("%s=%d" % [k, int(counts[k])])
+	print("DIAG_NODES t=%d total=%d %s" % [now / 1000, int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)), " ".join(parts)])
+
+func _count_under(node: Node, path: String, depth: int, counts: Dictionary) -> int:
+	var total: int = 1
+	for child: Node in node.get_children():
+		var sub: String = path + "/" + str(child.name).left(24) if depth < 3 else path
+		total += _count_under(child, sub, depth + 1, counts)
+	if depth == 3 or (depth < 3 and node.get_child_count() == 0):
+		counts[path] = int(counts.get(path, 0)) + total
+	return total
+
 func _mem_line(now: int) -> void:
+	_node_breakdown(now)
 	if now - _mem_at < 2000: return
 	_mem_at = now
 	var rss: String = ""; var hwm: String = ""
