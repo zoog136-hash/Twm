@@ -109,7 +109,7 @@ jobs:
             # Update simulation: the same game with one comment line added to a
             # script, so every global-code-keyed bake sees a new code key
             # exactly as after an over-the-air update.
-            echo "# diag update simulation $(date +%s)" >> "$P/scripts/ui/dialog_korean_texts.gd"
+            printf "\nconst _DIAG_UPDATE_SIMULATION := %s\n" "$(date +%s)" >> "$P/scripts/ui/dialog_korean_texts.gd"
             mkdir -p /mnt/w/game2
             timeout 2400 "$G" --headless --path "$P" --export-${{ matrix.template }} "LinuxDiag" /mnt/w/game2/twilight.x86_64 > /mnt/w/export2.txt 2>&1 || (tail -60 /mnt/w/export2.txt; exit 1)
             ls -la /mnt/w/game2
