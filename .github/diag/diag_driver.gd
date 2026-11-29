@@ -189,6 +189,14 @@ func _grant_big_bag(world: Node) -> void:
 			continue
 		if supply.call("commit", world, batch, {"kind": "twilight_debug_catalog", "initial_level_origin": "twilight_debug_default_zero"}): ok += batch.size()
 	_say("bigbag granted %d of %d picked in %d ms, inventory=%d instances=%d" % [ok, picked.size(), Time.get_ticks_msec() - t0, (world.get("inventory") as Dictionary).size(), (world.get("item_instances") as Dictionary).size() if world.get("item_instances") is Dictionary else -1])
+	for name: String in ["_update_hud", "_refresh_combat_hud", "_try_publish_skill_material_hud", "_publish_timed_buff_hud"]:
+		if not world.has_method(name): continue
+		var spans: Array = []
+		for rep: int in 4:
+			var t1: int = Time.get_ticks_usec()
+			world.call(name)
+			spans.append(Time.get_ticks_usec() - t1)
+		_say("bigbag hud %s usec=%s" % [name, str(spans)])
 
 ## Boss visibility mode: spawns every boss slot of the map once, keeps the
 ## player beside it for 3 s, then prints what its view actually shows.
