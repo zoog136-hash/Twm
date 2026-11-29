@@ -860,4 +860,8 @@ func _drive_lobby(lobby: Node) -> void:
 		lobby.call("_create")
 		return
 	if str(lobby.get("selected_id")).is_empty(): lobby.call("_select", str(roster[0].get("id", "")))
+	var chosen: Dictionary = lobby.call("_roster_character", str(lobby.get("selected_id")))
+	if int(chosen.get("gender_id", 0)) == 0:
+		lobby.call("_complete_gender", str(lobby.get("selected_id")), 1)
+		return
 	lobby.call("_enter")
