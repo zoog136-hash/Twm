@@ -280,6 +280,8 @@ func _report_boss_visual(monster: Node, slot: Dictionary) -> void:
 ## Skill card draw display: opens the original 스킬 카드 뽑기 result window
 ## with 10 real deck cards, opens every card, waits, then reports which cells
 ## mounted a face and an icon, and each card's icon lookup.
+var _lobby_at: int = 0
+var _lobby_step: int = 0
 var _gacha_stage: int = 0
 var _gacha_at: int = 0
 func _gacha_step(world: Node, now: int) -> void:
@@ -651,6 +653,9 @@ func _process(_delta: float) -> void:
 		var up := InputEventKey.new(); up.keycode = KEY_SPACE; up.pressed = false
 		Input.parse_input_event(up)
 	var scene: Node = get_tree().current_scene
+	if scene != null and scene.has_method("_enter") and scene.has_method("_show_creation") and now - _lobby_at > 3000:
+		_lobby_at = now
+		_drive_lobby(scene)
 	if scene != null and scene.get_node_or_null("HUD") != null and scene.has_method("resolve_patch523_npc_hit"):
 		if world_at < 0:
 			world_at = now
@@ -801,3 +806,28 @@ func _shot(label: String) -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 	image.save_png(dir.path_join(label + ".png"))
 	printerr("DIAG_SHOT saved %s %s" % [label, str(image.get_size())])
+
+## Character lobby (shown only with a display): create one character when
+## the roster is empty, then select and enter it.
+func _drive_lobby(lobby: Node) -> void:
+	if bool(lobby.get("busy")): return
+	var roster: Array = (lobby.get("snapshot") as Dictionary).get("characters", []) if lobby.get("snapshot") is Dictionary else []
+	_say("lobby step=%d roster=%d selected=%s" % [_lobby_step, roster.size(), str(lobby.get("selected_id"))])
+	if roster.is_empty():
+		if _lobby_step == 0:
+			lobby.call("_show_creation")
+			_lobby_step = 1
+			return
+		var catalog: Variant = lobby.get("catalog")
+		var classes: Array = catalog.get("classes") if catalog != null else []
+		if classes.is_empty(): return
+		lobby.call("_choose_class", int(classes[0].id))
+		lobby.call("_choose_gender", 1)
+		var input: Variant = lobby.get("name_input")
+		if input is LineEdit:
+			(input as LineEdit).text = "진단기사"
+			lobby.call("_refresh_create")
+		lobby.call("_create")
+		return
+	if str(lobby.get("selected_id")).is_empty(): lobby.call("_select", str(roster[0].get("id", "")))
+	lobby.call("_enter")
