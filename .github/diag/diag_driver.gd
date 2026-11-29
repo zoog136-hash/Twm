@@ -197,6 +197,28 @@ func _grant_big_bag(world: Node) -> void:
 			world.call(name)
 			spans.append(Time.get_ticks_usec() - t1)
 		_say("bigbag hud %s usec=%s" % [name, str(spans)])
+	var steps: Dictionary = {
+		"content_bonuses": func() -> void: world.get("unconfirmed523").call("rebuild"),
+		"protection_prepare": func() -> void: load("res://scripts/crafting/patch523_protection_bindings.gd").call("prepare", world),
+		"invalidate_equipment": func() -> void: world.call("_invalidate_equipment_static"),
+		"merge_native_stacks": func() -> void: world.call("_merge_native_stacks"),
+		"sync_item_instances": func() -> void: world.call("_sync_item_instances"),
+		"stats_snapshot": func() -> void: world.call("_character_stats_snapshot"),
+		"equipped_snapshot": func() -> void: world.call("_equipped_items_snapshot"),
+		"set_quick_items": func() -> void: world.get("hud").call("set_quick_items", world.get("inventory")),
+		"set_character_state": func() -> void: world.get("hud").call("set_character_state", world.get("hud").get("character_state")),
+		"card_reconcile": func() -> void: world.get("card_collections").call("reconcile"),
+		"refresh_card_collections": func() -> void: world.get("hud").call("refresh_normal_card_collections"),
+		"quickslot_hud": func() -> void: world.call("_publish_player_quickslot_hud"),
+		"ain_hud": func() -> void: world.call("_update_ain_hud"),
+	}
+	for step: String in steps:
+		var spans2: Array = []
+		for rep: int in 3:
+			var t2: int = Time.get_ticks_usec()
+			(steps[step] as Callable).call()
+			spans2.append(Time.get_ticks_usec() - t2)
+		_say("bigbag step %s usec=%s" % [step, str(spans2)])
 	var hud_trace := FileAccess.open("/mnt/w/fn_hud.txt", FileAccess.WRITE)
 	Engine.set_meta(&"diag_trace", hud_trace)
 	for name: String in ["_update_hud", "_publish_timed_buff_hud"]:
