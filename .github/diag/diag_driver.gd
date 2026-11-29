@@ -204,6 +204,10 @@ func _grant_big_bag(world: Node) -> void:
 		"merge_native_stacks": func() -> void: world.call("_merge_native_stacks"),
 		"sync_item_instances": func() -> void: world.call("_sync_item_instances"),
 		"stats_snapshot": func() -> void: world.call("_character_stats_snapshot"),
+		"stats_snapshot_memo": func() -> void:
+			world.call("_stat_memo_begin")
+			world.call("_character_stats_snapshot")
+			world.call("_stat_memo_end"),
 		"equipped_snapshot": func() -> void: world.call("_equipped_items_snapshot"),
 		"set_quick_items": func() -> void: world.get("hud").call("set_quick_items", world.get("inventory")),
 		"set_character_state": func() -> void: world.get("hud").call("set_character_state", world.get("hud").get("character_state")),
@@ -221,6 +225,10 @@ func _grant_big_bag(world: Node) -> void:
 		_say("bigbag step %s usec=%s" % [hud_step, str(spans2)])
 	var hud_trace := FileAccess.open("/mnt/w/fn_hud.txt", FileAccess.WRITE)
 	Engine.set_meta(&"diag_trace", hud_trace)
+	world.call("_stat_memo_begin")
+	hud_trace.store_line("DIAG_TRACE begin hud_snapshot_memo")
+	world.call("_character_stats_snapshot")
+	world.call("_stat_memo_end")
 	for name: String in ["_update_hud", "_publish_timed_buff_hud"]:
 		hud_trace.store_line("DIAG_TRACE begin hud_%s" % name)
 		hud_trace.store_line("FN %d diag:%s" % [Time.get_ticks_usec(), name])
