@@ -292,12 +292,15 @@ func _gacha_step(world: Node, now: int) -> void:
 		var skill_cards: Object = world.get("skill_cards523")
 		var picked: Array = []
 		var icon_lib: Script = load("res://scripts/ui/original_ui/source_main_skill_card_window.gd")
+		var wanted: Array = ["어스 재일", "큐어 포이즌", "디크리즈 웨이트", "라이트", "데스 크리티컬", "제노사이드", "데스 리퍼", "고스트 웨폰", "서먼 가디언", "데스 샷"]
 		for value: Variant in ids:
 			var card: Dictionary = skill_cards.call("card", int(value))
 			if card.is_empty() or int(card.get("SpellClassID", 0)) <= 0: continue
+			if not str(skill_cards.call("card_name", int(value))) in wanted: continue
+			wanted.erase(str(skill_cards.call("card_name", int(value))))
 			var info: Dictionary = icon_lib.call("spell_icon", int(card.SpellClassID))
 			if picked.size() < 10: picked.append({"source_buff_card_id": int(value), "item_class_id": 1})
-			if picked.size() <= 10: printerr("DIAG_GACHA_CARD id=%d spell=%d name=%s icon_ok=%s icon=%s" % [int(value), int(card.SpellClassID), str(skill_cards.call("card_name", int(value))), str(info.get("ok", false)), JSON.stringify(info).left(200)])
+			if picked.size() <= 10: printerr("DIAG_GACHA_CARD id=%d spell=%d name=%s icon_ok=%s status=%s reason=%s missing=%s type=%s" % [int(value), int(card.SpellClassID), str(skill_cards.call("card_name", int(value))), str(info.get("ok", false)), str(info.get("status", "")), str(info.get("reason", "")), str(info.get("missing", info.get("missing_reason", ""))), str(info.get("provenance", {}).get("asset_type_id", ""))])
 			if picked.size() >= 10: break
 		hud.call("present_skill_card_draw", picked, "진단 스킬 카드")
 		_gacha_stage = 1
