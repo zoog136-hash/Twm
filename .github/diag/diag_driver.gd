@@ -378,6 +378,22 @@ func _gacha_step(world: Node, now: int) -> void:
 				if c is CanvasItem: sibs.append("%s v=%s m=%s z=%d" % [str(c.name), str((c as CanvasItem).visible), str((c as CanvasItem).modulate.a), int((c as Node2D).z_index) if c is Node2D else 0])
 			printerr("DIAG_GACHA_SIBS %s" % " | ".join(sibs))
 		_gacha_stage = 3
+		_gacha_at = now
+		if window != null and window.has_method("_stage"):
+			printerr("DIAG_GACHA restage=%s" % JSON.stringify(window.call("_stage")).left(300))
+		return
+	if _gacha_stage == 3 and now - _gacha_at > 4000:
+		var scene2: Variant = window.get("_scene") if window != null else null
+		var faces2: Array = []
+		if scene2 is Node: _collect_named(scene2, "SkillCardResultFace", faces2)
+		printerr("DIAG_GACHA after_restage faces=%d" % faces2.size())
+		for face: Node in faces2:
+			var probe2: Array = []
+			_probe_icon(face, probe2)
+			var names: Array = []
+			for p2: Dictionary in probe2.slice(0, 2): names.append("%s tex=%s disp=%s" % [p2.n, p2.tex, p2.disp])
+			printerr("DIAG_GACHA after_restage face in_tree=%s %s" % [str(face.is_inside_tree()), " ; ".join(names)])
+		_gacha_stage = 4
 		_combat_done = true
 
 func _collect_named(node: Node, name: String, out: Array) -> void:

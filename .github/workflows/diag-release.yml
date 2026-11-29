@@ -140,12 +140,6 @@ jobs:
             grep -a 'DIAG_GACHA\|DIAG_CHROME' /mnt/w/play_gacha.txt | cut -c1-500 | head -60
             grep -a -n 'SCRIPT ERROR' -A3 /mnt/w/play_gacha.txt | head -30
             if [ "${{ inputs.only }}" = "gacha" ]; then
-              sudo apt-get update -qq > /dev/null 2>&1; sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglu1-mesa > /tmp/apt.txt 2>&1; tail -3 /tmp/apt.txt; which xvfb-run
-              DIAG_MODE=gacha DIAG_SHOT=/mnt/w/shots timeout 1500 xvfb-run -a -s "-screen 0 1600x720x24" ./twilight.x86_64 --rendering-driver opengl3 --resolution 1600x720 -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_gacha_gl.txt 2>&1
-              grep -a 'DIAG_GACHA \|DIAG_SHOT\|DIAG_GACHA_ICON' /mnt/w/play_gacha_gl.txt | cut -c1-300 | head -30
-              grep -a -n 'SCRIPT ERROR\|ERROR' /mnt/w/play_gacha_gl.txt | head -20
-              tail -15 /mnt/w/play_gacha_gl.txt | cut -c1-300
-              ls -la /mnt/w/shots
               exit 0
             fi
           fi
