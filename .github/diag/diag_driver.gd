@@ -838,8 +838,11 @@ func _drive_lobby(lobby: Node) -> void:
 	var cat: Variant = lobby.get("catalog")
 	var st: Variant = lobby.get("status")
 	_say("lobby step=%d roster=%d selected=%s ready=%s problem=%s classes=%d status=%s snapshot_keys=%s" % [_lobby_step, roster.size(), str(lobby.get("selected_id")), str(lobby.call("_roster_ready")), str(cat.get("problem")) if cat != null else "nocat", (cat.get("classes") as Array).size() if cat != null and cat.get("classes") is Array else -1, str(st.text) if st is Label else "-", str((lobby.get("snapshot") as Dictionary).keys()) if lobby.get("snapshot") is Dictionary else "nosnap"])
-	if _lobby_step >= 6: return
-	_lobby_step += 1 if _lobby_step > 0 else 0
+	var snap: Dictionary = lobby.get("snapshot") if lobby.get("snapshot") is Dictionary else {}
+	if bool(snap.get("upgrade", false)):
+		lobby.call("_upgrade"); return
+	if bool(snap.get("legacy", false)):
+		lobby.call("_migrate"); return
 	if roster.is_empty():
 		if _lobby_step == 0:
 			lobby.call("_show_creation")
