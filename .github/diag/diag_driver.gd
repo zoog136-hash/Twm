@@ -343,6 +343,9 @@ func _gacha_step(world: Node, now: int) -> void:
 		printerr("DIAG_GACHA faces=%d" % faces.size())
 		for face: Node in faces:
 			printerr("DIAG_GACHA face parent=%s visible=%s drawn=%d" % [str(face.get_parent().name), str(face.is_visible_in_tree()), _visible_textured(face)])
+			var probe: Array = []
+			_probe_icon(face, probe)
+			printerr("DIAG_GACHA_ICON %s" % JSON.stringify(probe).left(900))
 		_gacha_stage = 3
 		_combat_done = true
 
@@ -723,3 +726,10 @@ func _save_trace(world: Node) -> void:
 	Engine.remove_meta(&"diag_trace")
 	trace.close()
 	_say("save trace done")
+
+func _probe_icon(node: Node, out: Array) -> void:
+	if node.has_meta("source_sprite"):
+		var sp: Variant = node.get_meta("source_sprite")
+		var tex: Variant = sp.texture if sp is Sprite2D else null
+		out.append({"n": str(node.name), "vis": node.visible, "tree": node.is_visible_in_tree(), "pending": node.get_meta("source_asset_pending", null), "tex": str(tex.get_size()) if tex is Texture2D else "null", "mat": str(sp.material != null) if sp is Sprite2D else "-", "mod": str(sp.self_modulate) if sp is Sprite2D else "-", "scale": str((node as Node2D).global_scale) if node is Node2D else "-", "scene": node.has_meta("source_asset_scene")})
+	for child: Node in node.get_children(): _probe_icon(child, out)
