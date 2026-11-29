@@ -316,6 +316,11 @@ func _gacha_step(world: Node, now: int) -> void:
 			if not str(skill_cards.call("card_name", int(value))) in wanted: continue
 			wanted.erase(str(skill_cards.call("card_name", int(value))))
 			var info: Dictionary = icon_lib.call("spell_icon", int(card.SpellClassID))
+			if info.get("texture") is Texture2D:
+				var owner: Dictionary = info.duplicate()
+				owner["ok"] = true
+				var consumed: Dictionary = load("res://scripts/ui/original_ui/source_asset_pixels.gd").call("consume_owner_result", owner)
+				printerr("DIAG_GACHA_CONSUME %s ok=%s error=%s format=%s member=%s" % [str(skill_cards.call("card_name", int(value))), str(consumed.get("ok", false)), str(consumed.get("error", "")), str(info.get("provenance", {}).get("member", {}).get("format", "<none>") if info.get("provenance", {}).get("member") is Dictionary else "member:" + str(info.get("provenance", {}).get("member"))), JSON.stringify(info.get("provenance", {})).left(400)])
 			if picked.size() < 10: picked.append({"source_buff_card_id": int(value), "item_class_id": 1})
 			if picked.size() <= 10: printerr("DIAG_GACHA_CARD id=%d spell=%d name=%s icon_ok=%s status=%s reason=%s missing=%s type=%s" % [int(value), int(card.SpellClassID), str(skill_cards.call("card_name", int(value))), str(info.get("ok", false)), str(info.get("status", "")), str(info.get("reason", "")), str(info.get("missing", info.get("missing_reason", ""))), str(info.get("provenance", {}).get("asset_type_id", ""))])
 			if picked.size() >= 10: break
