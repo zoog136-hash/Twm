@@ -212,13 +212,13 @@ func _grant_big_bag(world: Node) -> void:
 		"quickslot_hud": func() -> void: world.call("_publish_player_quickslot_hud"),
 		"ain_hud": func() -> void: world.call("_update_ain_hud"),
 	}
-	for step: String in steps:
+	for hud_step: String in steps:
 		var spans2: Array = []
 		for rep: int in 3:
 			var t2: int = Time.get_ticks_usec()
-			(steps[step] as Callable).call()
+			(steps[hud_step] as Callable).call()
 			spans2.append(Time.get_ticks_usec() - t2)
-		_say("bigbag step %s usec=%s" % [step, str(spans2)])
+		_say("bigbag step %s usec=%s" % [hud_step, str(spans2)])
 	var hud_trace := FileAccess.open("/mnt/w/fn_hud.txt", FileAccess.WRITE)
 	Engine.set_meta(&"diag_trace", hud_trace)
 	for name: String in ["_update_hud", "_publish_timed_buff_hud"]:
