@@ -105,6 +105,15 @@ jobs:
           mkdir -p /mnt/w/game
           timeout 2400 "$G" --headless --path "$P" --export-${{ matrix.template }} "LinuxDiag" /mnt/w/game/twilight.x86_64 > /mnt/w/export.txt 2>&1 || (tail -60 /mnt/w/export.txt; exit 1)
           ls -la /mnt/w/game; df -h /mnt
+          if [ "${{ inputs.only }}" = "update" ]; then
+            # Update simulation: the same game with one comment line added to a
+            # script, so every global-code-keyed bake sees a new code key
+            # exactly as after an over-the-air update.
+            echo "# diag update simulation $(date +%s)" >> "$P/scripts/ui/dialog_korean_texts.gd"
+            mkdir -p /mnt/w/game2
+            timeout 2400 "$G" --headless --path "$P" --export-${{ matrix.template }} "LinuxDiag" /mnt/w/game2/twilight.x86_64 > /mnt/w/export2.txt 2>&1 || (tail -60 /mnt/w/export2.txt; exit 1)
+            ls -la /mnt/w/game2
+          fi
       - name: Download and extract the full 8-part pack + add-ons
         env: {GH_TOKEN: '${{ github.token }}'}
         run: |
@@ -135,6 +144,18 @@ jobs:
           cd /mnt/w/game
           # First start builds this device's caches; the timed start is the next one.
           DIAG_SKIP_WINDOWS=1 timeout 1800 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play0.txt 2>&1
+          if [ "${{ inputs.only }}" = "update" ]; then
+            stages() { grep -a 'BOOT_PROGRESS' "$1" | grep -a ' ev=end ' | sed -E 's/^.* t=([0-9]+) ev=end stage=([^ ]+)( table=([^ ]+))?.* ms=([0-9]+).*$/\1 \2 \4 \5/' | awk '$NF>=300' | head -120; }
+            DIAG_SKIP_WINDOWS=1 timeout 1800 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_warm.txt 2>&1
+            cd /mnt/w/game2
+            DIAG_SKIP_WINDOWS=1 timeout 2400 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_update.txt 2>&1
+            for run in play0 play_warm play_update; do
+              echo "----- $run: world/entered"; grep -a 'world scene ready\|entered game' /mnt/w/$run.txt | head -2
+              echo "--- $run boot stages over 300 ms: t stage table ms"; stages /mnt/w/$run.txt
+              echo "--- $run bake events"; grep -a 'BOOT_PROGRESS' /mnt/w/$run.txt | grep -a 'bake' | grep -av 'ev=cache\|hit' | cut -c1-220 | head -40
+            done
+            exit 0
+          fi
           if [ "${{ inputs.only }}" = "glmem" ]; then
             sudo apt-get update -qq > /dev/null 2>&1; sudo apt-get install -y -qq xvfb libgl1-mesa-dri > /tmp/apt.txt 2>&1
             DIAG_MODE=combat timeout 2400 xvfb-run -a -s "-screen 0 1600x720x24" ./twilight.x86_64 --rendering-driver opengl3 --resolution 1600x720 -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_gl.txt 2>&1
