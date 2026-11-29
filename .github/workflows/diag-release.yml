@@ -135,6 +135,15 @@ jobs:
           cd /mnt/w/game
           # First start builds this device's caches; the timed start is the next one.
           DIAG_SKIP_WINDOWS=1 timeout 1800 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play0.txt 2>&1
+          if [ "${{ inputs.only }}" = "glmem" ]; then
+            sudo apt-get update -qq > /dev/null 2>&1; sudo apt-get install -y -qq xvfb libgl1-mesa-dri > /tmp/apt.txt 2>&1
+            DIAG_MODE=combat timeout 1200 xvfb-run -a -s "-screen 0 1600x720x24" ./twilight.x86_64 --rendering-driver opengl3 --resolution 1600x720 -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_gl.txt 2>&1
+            echo "----- non-mem lines (tail)"
+            grep -av 'DIAG_MEM\|ALSA' /mnt/w/play_gl.txt | grep -a 'BOOT_PROGRESS\|DIAG\|title\|entered\|world\|ERROR\|SCRIPT' | sed 's/static_kb.*//' | cut -c1-260 | tail -70
+            echo "----- texture memory over time"
+            grep -a 'DIAG_MEM' /mnt/w/play_gl.txt | awk 'NR%15==1' | cut -c1-200 | head -80
+            exit 0
+          fi
           if [ "${{ inputs.only }}" = "gacha" ] || [ "${{ inputs.only }}" = "bossvis" ]; then
             DIAG_MODE=gacha timeout 900 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_gacha.txt 2>&1
             grep -a 'DIAG_GACHA\|DIAG_CHROME' /mnt/w/play_gacha.txt | grep -v CONSUME | cut -c1-500 | head -150
