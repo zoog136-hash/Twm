@@ -86,8 +86,9 @@ func _map_kinds() -> String:
 		for name_value: Variant in region.get("monster_types", []):
 			all[str(name_value)] = true
 			if population.call("_zone_active", region): active[str(name_value)] = true
+	var entry: String = str(population.get("last_preadmit"))
 	var again: Variant = population.call("_preadmit_active_kinds") if population.has_method("_preadmit_active_kinds") else {}
-	return "regions=%d kinds=%d active_kinds=%d entry_preadmit=%s now_preadmit=%s admitted_after=%s" % [regions, all.size(), active.size(), str(population.get("last_preadmit")), str(again), _admitted_kinds()]
+	return "regions=%d kinds=%d active_kinds=%d entry_preadmit=%s now_preadmit=%s admitted_after=%s" % [regions, all.size(), active.size(), entry, str(again), _admitted_kinds()]
 
 func _admitted_kinds() -> String:
 	var scene: Node = get_tree().current_scene
