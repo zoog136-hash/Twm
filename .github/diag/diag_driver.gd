@@ -94,7 +94,7 @@ func _admitted_kinds() -> String:
 	var service: Variant = scene.get("patch523_npc_spells") if scene != null else null
 	var catalog: Variant = service.get("catalog") if service != null else null
 	var admitted: Variant = catalog.get("admitted_source_identities") if catalog != null else null
-	return str((admitted as Dictionary).size()) if admitted is Dictionary else "-"
+	return ("%d(cat#%d kind=%s)" % [(admitted as Dictionary).size(), catalog.get_instance_id(), str((catalog.get("content") as Dictionary).get("input_kind", "?")) if catalog.get("content") is Dictionary else "?"]) if admitted is Dictionary else "-"
 
 ## Skills mode: learn every buff and area skill of the class, then cast them
 ## one by one (cooldowns, MP and HP refilled) with every function traced.
@@ -795,6 +795,7 @@ func _process(_delta: float) -> void:
 			entered = QA.enter_game(scene, OS.get_environment("DIAG_CLASS") if not OS.get_environment("DIAG_CLASS").is_empty() else "기사")
 			if entered:
 				_say("entered game, class=" + str(scene.get("job_class")))
+				_say("entered admitted_kinds=%s last_preadmit=%s" % [_admitted_kinds(), str(scene.get("field_population").get("last_preadmit")) if scene.get("field_population") != null else "-"])
 				_sweep_started = now
 		if entered and OS.get_environment("DIAG_BIGBAG") == "1" and not _bigbag_done and now - _sweep_started > 6000:
 			_grant_big_bag(scene)
