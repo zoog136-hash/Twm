@@ -900,6 +900,7 @@ var _use_traced: bool = false
 func _use_trace(world: Node) -> void:
 	world.set("background_save_enabled", true)
 	world.set("deferred_save_enabled", true)
+	world.set("background_transactions_enabled", true)
 	var name_value: String = str(world.call("hud_potion_name"))
 	_say("USEDIAG potion=%s count=%s inventory=%d" % [name_value, str((world.get("inventory") as Dictionary).get(name_value, 0)), (world.get("inventory") as Dictionary).size()])
 	if name_value.is_empty():
