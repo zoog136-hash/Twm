@@ -116,8 +116,11 @@ jobs:
           text = open(path, encoding="utf-8").read()
           anchor = "\tfor row_index: int in row_count:\n"
           assert anchor in text, "registration loop not found"
-          probe = ("\t\tif row_index == 2000: Engine.set_meta(&\"diag_trace\", FileAccess.open(\"/mnt/w/fn_register.txt\", FileAccess.WRITE))\n"
+          probe = ("\t\tif row_index == 2000:\n"
+                   "\t\t\tEngine.set_meta(&\"diag_trace\", FileAccess.open(\"/mnt/w/fn_register.txt\", FileAccess.WRITE))\n"
+                   "\t\t\t(Engine.get_meta(&\"diag_trace\") as FileAccess).store_line(\"DIAG_TRACE begin register_rows\")\n"
                    "\t\tif row_index == 2600 and Engine.has_meta(&\"diag_trace\"):\n"
+                   "\t\t\t(Engine.get_meta(&\"diag_trace\") as FileAccess).store_line(\"DIAG_TRACE end register_rows %d ms\" % 0)\n"
                    "\t\t\t(Engine.get_meta(&\"diag_trace\") as FileAccess).close()\n"
                    "\t\t\tEngine.remove_meta(&\"diag_trace\")\n")
           text = text.replace(anchor, anchor + probe, 1)
@@ -165,7 +168,7 @@ jobs:
             TWILIGHT_NATIVE_REGISTER_PROFILE=1 DIAG_SKIP_WINDOWS=1 timeout 2400 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_update.txt 2>&1
             echo "----- registration trace (rows 2000-2600)"
             ls -la /mnt/w/fn_register.txt 2>/dev/null
-            python3 "$GITHUB_WORKSPACE/.github/diag/fn_report.py" /mnt/w/fn_register.txt 2>/dev/null | head -70 || true
+            python3 "$GITHUB_WORKSPACE/.github/diag/fn_report.py" /mnt/w/fn_register.txt 2>/dev/null | grep -v "^--- callers\|^--- recent\|^ *[0-9]* *current523_definition_rows.gd:_open >" | head -60 || true
             echo "----- item_register / template lines (update)"
             grep -a 'BOOT_PROGRESS' /mnt/w/play_update.txt | grep -a ' ev=end ' | grep -a 'stage=item_register\|stage=item_templates\|stage=shop_model\|stage=world_weight_index\|stage=world_field_services\|stage=world_quest_items\|stage=world_original_skills' | sed 's/ cur=[^ ]* static_kb.*rssanon_kb=[0-9]*//' | cut -c1-900 | head -20
             grep -a 'BOOT_PROGRESS' /mnt/w/play_update.txt | grep -a ' ev=cache ' | grep -a 'result=miss\|result=rebuilt\|result=write' | sed 's/ cur=.*//' | cut -c1-300 | head -40
