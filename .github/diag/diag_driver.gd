@@ -135,6 +135,9 @@ func _audit_step(world: Node) -> void:
 	_audit_inv = inv.duplicate(true)
 	_audit_inst = inst.duplicate(true)
 	_audit_mark = _audit_trace.get_position()
+	# Self-check: an unmarked in-place edit must be reported next frame.
+	if _audit_frames == 3: inv["__audit_probe__"] = 1
+	elif _audit_frames == 5: inv.erase("__audit_probe__")
 
 func _admitted_kinds() -> String:
 	var scene: Node = get_tree().current_scene
