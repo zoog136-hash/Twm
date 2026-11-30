@@ -787,6 +787,9 @@ func _process(_delta: float) -> void:
 		if entered and OS.get_environment("DIAG_MODE") == "pixels" and not get_tree().paused and now - _sweep_started > 12000 and not _pixels_started:
 			_pixels_started = true
 			_pixel_run(scene)
+		if entered and OS.get_environment("DIAG_MODE") == "use" and not _use_traced and _bigbag_done and now - _sweep_started > 15000:
+			_use_traced = true
+			_use_trace(scene)
 		if entered and OS.get_environment("DIAG_MODE") == "save" and not _save_traced and now - _sweep_started > 15000:
 			_save_traced = true
 			_save_trace(scene)
@@ -869,6 +872,46 @@ func _pixel_run(world: Node) -> void:
 	_say("PIXELS done")
 	get_tree().quit(0)
 
+
+## Item-use cost (DIAG_MODE=use): real HP potions through the HUD potion
+## button, as on the phone (background/deferred saves on), each followed by
+## frames; the whole span, including any save it causes, is traced.
+var _use_traced: bool = false
+func _use_trace(world: Node) -> void:
+	world.set("background_save_enabled", true)
+	world.set("deferred_save_enabled", true)
+	var name_value: String = str(world.call("hud_potion_name"))
+	_say("use potion=%s count=%s inventory=%d" % [name_value, str((world.get("inventory") as Dictionary).get(name_value, 0)), (world.get("inventory") as Dictionary).size()])
+	if name_value.is_empty():
+		_say("use no potion"); return
+	var trace := FileAccess.open("/mnt/w/fn_use.txt", FileAccess.WRITE)
+	Engine.set_meta(&"diag_trace", trace)
+	trace.store_line("DIAG_TRACE begin use")
+	var started: int = Time.get_ticks_msec()
+	var frame_ms: Array = []
+	for i: int in 6:
+		world.set("hp", 1)
+		(world.get("item_use_cooldowns") as Dictionary).clear()
+		var t0: int = Time.get_ticks_usec()
+		world.call("_use_potion")
+		var use_us: int = Time.get_ticks_usec() - t0
+		var f0: int = Time.get_ticks_usec()
+		for f: int in 3: await get_tree().process_frame
+		frame_ms.append([use_us / 1000.0, (Time.get_ticks_usec() - f0) / 1000.0])
+	trace.store_line("DIAG_TRACE end use %d ms" % (Time.get_ticks_msec() - started))
+	_say("use per potion [call ms, next 3 frames ms]=%s saves_pending=%s deferred=%s" % [str(frame_ms), str(world.get("general_save_pending")), str((world.get("deferred_save") as RefCounted).call("pending"))])
+	trace.store_line("DIAG_TRACE begin use_window")
+	var w0: int = Time.get_ticks_msec()
+	var slow: Array = []
+	while Time.get_ticks_msec() - w0 < 12000:
+		var fs: int = Time.get_ticks_usec()
+		await get_tree().process_frame
+		var ms: float = (Time.get_ticks_usec() - fs) / 1000.0
+		if ms > 30.0: slow.append([Time.get_ticks_msec() - w0, ms])
+	trace.store_line("DIAG_TRACE end use_window %d ms" % (Time.get_ticks_msec() - w0))
+	Engine.remove_meta(&"diag_trace")
+	trace.close()
+	_say("use window slow frames [t ms, frame ms]=%s" % str(slow))
 
 ## Save cost: five quiet saves traced function by function.
 var _save_traced: bool = false
