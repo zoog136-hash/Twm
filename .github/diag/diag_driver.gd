@@ -966,6 +966,18 @@ func _use_trace(world: Node) -> void:
 			world.call("_finish_background_save", false)
 		_say("USEDIAG bgsave %d result=%s main_us=%d worker_wait_us=%d stages=%s" % [round, str(saved), main_us, Time.get_ticks_usec() - w0, str(stages)])
 		await get_tree().process_frame
+	var tx: Array = []
+	for round: int in 3:
+		var staged_gold: int = int(world.get("gold")) + 1
+		var t0: int = Time.get_ticks_usec()
+		var tx_result: Variant = world.call("_save_game", true, {"gold": staged_gold})
+		var t_main: int = Time.get_ticks_usec() - t0
+		world.set("gold", staged_gold)
+		var t1: int = Time.get_ticks_usec()
+		world.call("save_path")
+		tx.append([str(tx_result), t_main, Time.get_ticks_usec() - t1])
+		await get_tree().process_frame
+	_say("USEDIAG transaction [result, main us, settle us]=%s" % str(tx))
 	var save_trace := FileAccess.open("/mnt/w/fn_bgsave.txt", FileAccess.WRITE)
 	Engine.set_meta(&"diag_trace", save_trace)
 	for round: int in 2:
