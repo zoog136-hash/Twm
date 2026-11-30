@@ -234,6 +234,15 @@ jobs:
             grep -a -n 'SCRIPT ERROR' -A2 /mnt/w/play_audit.txt | head -12
             exit 0
           fi
+          if [ "${{ inputs.only }}" = "place" ]; then
+            DIAG_MODE=combat DIAG_PLACE=용계 DIAG_SKIP_WINDOWS=1 timeout 1800 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_place.txt 2>&1
+            grep -a 'PLACE\|combat trace' /mnt/w/play_place.txt | head -80 | cut -c1-1500
+            python3 "$GITHUB_WORKSPACE/.github/diag/fn_report.py" /mnt/w/fn_combat.txt | head -90
+            echo "----- hitch details"
+            grep -a 'ev=alive' /mnt/w/play_place.txt | grep -o 'detail_top=[^ ]*' | tail -12
+            grep -a -n 'SCRIPT ERROR' -A2 /mnt/w/play_place.txt | head -12
+            exit 0
+          fi
           if [ "${{ inputs.only }}" = "hunt" ]; then
             DIAG_MODE=combat DIAG_BIGBAG=1 DIAG_SKIP_WINDOWS=1 timeout 1800 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_hunt.txt 2>&1
             grep -a 'combat trace\|combat region\|DIAG_SPAWN_OK\|bigbag granted' /mnt/w/play_hunt.txt | head -20 | cut -c1-600

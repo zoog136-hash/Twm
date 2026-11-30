@@ -49,8 +49,110 @@ func _fill_region(world: Node) -> void:
 	for m: Node in get_tree().get_nodes_in_group("monsters"):
 		if m is Node2D and not m.get("dead"): nearest = minf(nearest, (m as Node2D).global_position.distance_to(player.global_position))
 	_say("combat region alive=%d monsters=%d nearest=%.0f auto=%s hp=%s" % [alive, get_tree().get_nodes_in_group("monsters").size(), nearest, str(player.get("auto_enabled")), str(world.get("hp"))])
+## DIAG_PLACE=<name part>: stand in the original UIMapArea whose Korean name
+## contains it (e.g. 용계), let the field population fill it as on the phone,
+## and auto-hunt there; frame times and populations are reported per second.
+var _place_state: int = 0
+var _place_at: int = 0
+var _place_frames: Array = []
+var _place_last: int = 0
+func _place_step(world: Node, now: int) -> bool:
+	var want: String = OS.get_environment("DIAG_PLACE")
+	if want.is_empty(): return false
+	var population: Variant = world.get("field_population")
+	var field: Variant = population.get("field") if population != null else null
+	if _place_state == 0:
+		if field == null: return true
+		var images: Script = load("res://scripts/maps/current523_map_images.gd")
+		var land: int = int(field.native_land.get("ID", -1)) if field.get("native_land") is Dictionary else -1
+		var hits: Array = []
+		for area: Dictionary in images.call("areas", land):
+			if str(area.name).contains(want): hits.append(area)
+		_say("PLACE land=%d matches=%s" % [land, str(hits.map(func(a): return [a.name, a.rect, a.area_id]))])
+		if hits.is_empty():
+			var defs: Script = load("res://scripts/resources/current523_definition_rows.gd")
+			var found: Array = []
+			for id: Variant in defs.call("column", "UIMapArea", "ID"):
+				var row: Dictionary = defs.call("row", "UIMapArea", int(id))
+				var text: String = str(defs.call("row", "DescData_Korean", int(row.get("DescID", -1))).get("Description", ""))
+				if text.contains(want):
+					var terr: Dictionary = defs.call("row", "Territories", int(row.get("TerritoryID", -1)))
+					found.append([int(id), text, int(terr.get("LandID", -1)), bool(row.get("IsHide", false))])
+			_say("PLACE elsewhere %s" % str(found))
+			if found.is_empty() or _place_tries > 0:
+				_place_state = 9
+				_combat_done = true
+				return true
+			_place_tries += 1
+			world.set("level", maxi(int(world.get("level")), 90))
+			if world.get("gold") != null: world.set("gold", 50000000)
+			_place_state = 5
+			_teleport_place(world, str(found[0][0]))
+			return true
+		var rect: Rect2i = hits[0].rect
+		var center: Vector2 = field.coordinates.to_world(Vector2(rect.get_center()))
+		var slots: int = 0; var kinds: Dictionary = {}
+		for slot: Dictionary in population.slots:
+			var r: Dictionary = slot.region
+			if not r.get("source_rect") is Rect2i: continue
+			if (r.source_rect as Rect2i).intersects(rect.grow(40)):
+				slots += 1
+				for k: Variant in r.get("monster_types", []): kinds[str(k)] = true
+		_say("PLACE target %s center=%s slots_in_area=%d kinds=%s" % [str(rect), str(center), slots, str(kinds.keys())])
+		(world.get("player") as Node2D).global_position = center
+		_place_state = 1
+		_place_at = now
+		_spawn_done = true
+		return true
+	if _place_state == 5: return true
+	if _place_state == 1:
+		if now - _place_at < 20000: return true
+		_place_state = 2
+		_place_at = now
+		_place_last = Time.get_ticks_usec()
+		(world.get("player") as Node).call("set_auto_enabled", true)
+		_combat_trace = FileAccess.open("/mnt/w/fn_combat.txt", FileAccess.WRITE)
+		_combat_trace.store_line("DIAG_TRACE begin combat")
+		_say("PLACE hunting start alive=%d" % _place_alive(population))
+		return true
+	if _place_state == 2:
+		var t: int = Time.get_ticks_usec()
+		_place_frames.append(t - _place_last)
+		_place_last = t
+		if _place_frames.size() % 60 == 0:
+			var sorted: Array = _place_frames.slice(-60); sorted.sort()
+			var total: int = 0
+			for f: int in sorted: total += f
+			_say("PLACE sec frames60 avg_ms=%.1f p90_ms=%.1f max_ms=%.1f alive=%d nodes=%d actors=%d" % [total / 60000.0, sorted[54] / 1000.0, sorted[59] / 1000.0, _place_alive(population), Performance.get_monitor(Performance.OBJECT_NODE_COUNT), get_tree().get_nodes_in_group("monsters").size()])
+		if now - _place_at > 25000 and now - _place_at < 40000 and not Engine.has_meta(&"diag_trace"):
+			Engine.set_meta(&"diag_trace", _combat_trace)
+		if now - _place_at >= 40000 and Engine.has_meta(&"diag_trace"):
+			Engine.remove_meta(&"diag_trace")
+			_combat_trace.store_line("DIAG_TRACE end combat 15000 ms")
+			_combat_trace.close()
+		if now - _place_at >= 60000:
+			_combat_done = true
+			_place_state = 3
+			_say("combat trace done (place)")
+		return true
+	return true
+
+var _place_tries: int = 0
+func _teleport_place(world: Node, id: String) -> void:
+	var result: Variant = await world.call("current523_map_teleport_loading", id)
+	_say("PLACE teleport %s -> %s" % [id, str(result)])
+	_place_state = 0
+
+func _place_alive(population: Variant) -> int:
+	var alive: int = 0
+	for slot: Dictionary in population.slots:
+		var m: Variant = slot.get("monster")
+		if is_instance_valid(m) and not m.dead: alive += 1
+	return alive
+
 func _combat_step(world: Node, now: int) -> void:
 	if _combat_done: return
+	if _place_step(world, now): return
 	if _combat_started == 0:
 		if _spawned_ok < 1 and not _spawn_done:
 			_spawn_step(world)
