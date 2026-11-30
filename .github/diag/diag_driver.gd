@@ -87,7 +87,10 @@ func _map_kinds() -> String:
 			all[str(name_value)] = true
 			if population.call("_zone_active", region): active[str(name_value)] = true
 	var entry: String = str(population.get("last_preadmit"))
-	var again: Variant = population.call("_preadmit_active_kinds") if population.has_method("_preadmit_active_kinds") else {}
+	var player_at: Vector2 = (scene.get("player") as Node2D).global_position
+	var t0: int = Time.get_ticks_usec()
+	var again: Variant = population.call("_preadmit_active_kinds", player_at) if population.has_method("_preadmit_active_kinds") else {}
+	if again is Dictionary: (again as Dictionary)["usec"] = Time.get_ticks_usec() - t0
 	return "regions=%d kinds=%d active_kinds=%d entry_preadmit=%s now_preadmit=%s admitted_after=%s" % [regions, all.size(), active.size(), entry, str(again), _admitted_kinds()]
 
 func _admitted_kinds() -> String:
