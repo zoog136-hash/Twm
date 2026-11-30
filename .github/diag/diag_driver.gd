@@ -65,7 +65,7 @@ func _combat_step(world: Node, now: int) -> void:
 		_combat_trace.store_line("DIAG_TRACE begin combat")
 		Engine.set_meta(&"diag_trace", _combat_trace)
 		_combat_started = now
-		_say("combat trace started (spawned %d)" % _spawned_ok)
+		_say("combat trace started (spawned %d) admitted_kinds=%s" % [_spawned_ok, _admitted_kinds()])
 		return
 	if now - _last_refill > 4000:
 		_last_refill = now
@@ -75,7 +75,14 @@ func _combat_step(world: Node, now: int) -> void:
 		_combat_trace.store_line("DIAG_TRACE end combat %d ms" % (now - _combat_started))
 		_combat_trace.close()
 		_combat_done = true
-		_say("combat trace done")
+		_say("combat trace done admitted_kinds=%s" % _admitted_kinds())
+func _admitted_kinds() -> String:
+	var scene: Node = get_tree().current_scene
+	var service: Variant = scene.get("patch523_npc_spells") if scene != null else null
+	var catalog: Variant = service.get("catalog") if service != null else null
+	var admitted: Variant = catalog.get("admitted_source_identities") if catalog != null else null
+	return str((admitted as Dictionary).size()) if admitted is Dictionary else "-"
+
 ## Skills mode: learn every buff and area skill of the class, then cast them
 ## one by one (cooldowns, MP and HP refilled) with every function traced.
 ## Prints each cast's call time and the worst frame in the 1.5 s after it.
