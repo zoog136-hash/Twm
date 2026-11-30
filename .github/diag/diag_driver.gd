@@ -881,9 +881,42 @@ func _use_trace(world: Node) -> void:
 	world.set("background_save_enabled", true)
 	world.set("deferred_save_enabled", true)
 	var name_value: String = str(world.call("hud_potion_name"))
-	_say("use potion=%s count=%s inventory=%d" % [name_value, str((world.get("inventory") as Dictionary).get(name_value, 0)), (world.get("inventory") as Dictionary).size()])
+	_say("USEDIAG potion=%s count=%s inventory=%d" % [name_value, str((world.get("inventory") as Dictionary).get(name_value, 0)), (world.get("inventory") as Dictionary).size()])
 	if name_value.is_empty():
 		_say("use no potion"); return
+	var plain: Array = []
+	for i: int in 6:
+		world.set("hp", 1)
+		(world.get("item_use_cooldowns") as Dictionary).clear()
+		var p0: int = Time.get_ticks_usec()
+		world.call("_use_potion")
+		var call_us: int = Time.get_ticks_usec() - p0
+		var p1: int = Time.get_ticks_usec()
+		await get_tree().process_frame
+		plain.append([call_us, Time.get_ticks_usec() - p1])
+	_say("USEDIAG untraced [potion call us, next frame us]=%s" % str(plain))
+	var parts: Dictionary = {
+		"hud_potion_name": func() -> void: world.call("hud_potion_name"),
+		"refresh_inventory_hud": func() -> void: world.call("_refresh_inventory_hud"),
+		"merge_native_stacks": func() -> void: world.call("_merge_native_stacks"),
+		"combinations_reconcile": func() -> void:
+			world.get("combinations").call("invalidate")
+			world.get("combinations").call("reconcile"),
+		"total_weight": func() -> void: world.call("_inventory_total_weight"),
+		"set_quick_items": func() -> void: world.get("hud").call("set_quick_items", world.get("inventory")),
+		"set_quickslot_state": func() -> void: world.get("hud").call("set_quickslot_state", world.call("effective_quickslots"), world.get("inventory"), world.call("_combined_active_buffs"), world.get("self_mode_enabled")),
+		"refresh_combat_hud": func() -> void: world.call("_refresh_combat_hud"),
+		"ain_hud": func() -> void: world.call("_update_ain_hud"),
+		"publish_timed_buff_hud": func() -> void: world.call("_publish_timed_buff_hud"),
+		"update_hud": func() -> void: world.call("_update_hud"),
+	}
+	for part: String in parts:
+		var spans: Array = []
+		for rep: int in 3:
+			var q0: int = Time.get_ticks_usec()
+			(parts[part] as Callable).call()
+			spans.append(Time.get_ticks_usec() - q0)
+		_say("USEDIAG part %s usec=%s" % [part, str(spans)])
 	var trace := FileAccess.open("/mnt/w/fn_use.txt", FileAccess.WRITE)
 	Engine.set_meta(&"diag_trace", trace)
 	trace.store_line("DIAG_TRACE begin use")
@@ -899,7 +932,7 @@ func _use_trace(world: Node) -> void:
 		for f: int in 3: await get_tree().process_frame
 		frame_ms.append([use_us / 1000.0, (Time.get_ticks_usec() - f0) / 1000.0])
 	trace.store_line("DIAG_TRACE end use %d ms" % (Time.get_ticks_msec() - started))
-	_say("use per potion [call ms, next 3 frames ms]=%s saves_pending=%s deferred=%s" % [str(frame_ms), str(world.get("general_save_pending")), str((world.get("deferred_save") as RefCounted).call("pending"))])
+	_say("USEDIAG traced per potion [call ms, next 3 frames ms]=%s saves_pending=%s deferred=%s" % [str(frame_ms), str(world.get("general_save_pending")), str((world.get("deferred_save") as RefCounted).call("pending"))])
 	trace.store_line("DIAG_TRACE begin use_window")
 	var w0: int = Time.get_ticks_msec()
 	var slow: Array = []
@@ -911,7 +944,7 @@ func _use_trace(world: Node) -> void:
 	trace.store_line("DIAG_TRACE end use_window %d ms" % (Time.get_ticks_msec() - w0))
 	Engine.remove_meta(&"diag_trace")
 	trace.close()
-	_say("use window slow frames [t ms, frame ms]=%s" % str(slow))
+	_say("USEDIAG window slow frames [t ms, frame ms]=%s" % str(slow))
 
 ## Save cost: five quiet saves traced function by function.
 var _save_traced: bool = false
