@@ -230,6 +230,7 @@ jobs:
             DIAG_MODE=use DIAG_BIGBAG=1 DIAG_SKIP_WINDOWS=1 timeout 1500 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_use.txt 2>&1
             grep -a 'USEDIAG\|bigbag granted' /mnt/w/play_use.txt | head -40 | cut -c1-1500
             python3 "$GITHUB_WORKSPACE/.github/diag/fn_report.py" /mnt/w/fn_use.txt | head -120
+            python3 "$GITHUB_WORKSPACE/.github/diag/fn_report.py" /mnt/w/fn_buff.txt | grep -a -A26 "=== buff_0" | head -60
             grep -a -n 'SCRIPT ERROR' -A2 /mnt/w/play_use.txt | head -12
             exit 0
           fi

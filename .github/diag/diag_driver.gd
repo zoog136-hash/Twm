@@ -901,7 +901,10 @@ func _use_trace(world: Node) -> void:
 		var rec: Dictionary = world.call("_find_catalog_item_record", str(key))
 		if not rec.is_empty() and str(stack.call("profile", rec).get("kind", "")) == "buff": buff_names.append(str(key))
 	var buff_spans: Array = []
+	var buff_trace := FileAccess.open("/mnt/w/fn_buff.txt", FileAccess.WRITE)
+	Engine.set_meta(&"diag_trace", buff_trace)
 	for item_name: String in buff_names.slice(0, 4):
+		buff_trace.store_line("DIAG_TRACE begin buff_%d" % buff_spans.size())
 		(world.get("item_use_cooldowns") as Dictionary).clear()
 		var before: int = int((world.get("inventory") as Dictionary).get(item_name, 0))
 		var b0: int = Time.get_ticks_usec()
@@ -910,6 +913,9 @@ func _use_trace(world: Node) -> void:
 		var b1: int = Time.get_ticks_usec()
 		await get_tree().process_frame
 		buff_spans.append([item_name.left(24), before - int((world.get("inventory") as Dictionary).get(item_name, 0)), call_us, Time.get_ticks_usec() - b1])
+		buff_trace.store_line("DIAG_TRACE end buff_%d %d ms" % [buff_spans.size() - 1, call_us / 1000])
+	Engine.remove_meta(&"diag_trace")
+	buff_trace.close()
 	_say("USEDIAG buff uses (of %d) [name, used, call us, next frame us]=%s" % [buff_names.size(), str(buff_spans)])
 	var parts: Dictionary = {
 		"hud_potion_name": func() -> void: world.call("hud_potion_name"),
