@@ -110,6 +110,20 @@ jobs:
             # script, so every global-code-keyed bake sees a new code key
             # exactly as after an over-the-air update.
             printf "\nconst _DIAG_UPDATE_SIMULATION := %s\n" "$(date +%s)" >> "$P/scripts/ui/dialog_korean_texts.gd"
+            python3 - "$P/scripts/loot/current523_native_item_projection.gd" <<'PY'
+          import sys
+          path = sys.argv[1]
+          text = open(path, encoding="utf-8").read()
+          anchor = "\tfor row_index: int in row_count:\n"
+          assert anchor in text, "registration loop not found"
+          probe = ("\t\tif row_index == 2000: Engine.set_meta(&\"diag_trace\", FileAccess.open(\"/mnt/w/fn_register.txt\", FileAccess.WRITE))\n"
+                   "\t\tif row_index == 2600 and Engine.has_meta(&\"diag_trace\"):\n"
+                   "\t\t\t(Engine.get_meta(&\"diag_trace\") as FileAccess).close()\n"
+                   "\t\t\tEngine.remove_meta(&\"diag_trace\")\n")
+          text = text.replace(anchor, anchor + probe, 1)
+          open(path, "w", encoding="utf-8").write(text)
+          print("registration trace probe added")
+          PY
             mkdir -p /mnt/w/game2
             timeout 2400 "$G" --headless --path "$P" --export-${{ matrix.template }} "LinuxDiag" /mnt/w/game2/twilight.x86_64 > /mnt/w/export2.txt 2>&1 || (tail -60 /mnt/w/export2.txt; exit 1)
             ls -la /mnt/w/game2
@@ -149,6 +163,9 @@ jobs:
             DIAG_SKIP_WINDOWS=1 timeout 1800 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_warm.txt 2>&1
             cd /mnt/w/game2
             TWILIGHT_NATIVE_REGISTER_PROFILE=1 DIAG_SKIP_WINDOWS=1 timeout 2400 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_update.txt 2>&1
+            echo "----- registration trace (rows 2000-2600)"
+            ls -la /mnt/w/fn_register.txt 2>/dev/null
+            python3 "$GITHUB_WORKSPACE/.github/diag/fn_report.py" /mnt/w/fn_register.txt 2>/dev/null | head -70 || true
             echo "----- item_register / template lines (update)"
             grep -a 'BOOT_PROGRESS' /mnt/w/play_update.txt | grep -a ' ev=end ' | grep -a 'stage=item_register\|stage=item_templates\|stage=shop_model\|stage=world_weight_index\|stage=world_field_services\|stage=world_quest_items\|stage=world_original_skills' | sed 's/ cur=[^ ]* static_kb.*rssanon_kb=[0-9]*//' | cut -c1-900 | head -20
             grep -a 'BOOT_PROGRESS' /mnt/w/play_update.txt | grep -a ' ev=cache ' | grep -a 'result=miss\|result=rebuilt\|result=write' | sed 's/ cur=.*//' | cut -c1-300 | head -40
