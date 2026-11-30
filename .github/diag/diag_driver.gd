@@ -921,8 +921,16 @@ func _mem_line(now: int) -> void:
 			if line.begins_with("VmHWM:"): hwm = line.substr(6).strip_edges()
 	print("DIAG_MEM t=%d static=%dMB static_peak=%dMB rss=%s hwm=%s tex=%dMB nodes=%d objs=%d" % [now/1000, OS.get_static_memory_usage()/1048576, OS.get_static_memory_peak_usage()/1048576, rss, hwm, int(Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED))/1048576, int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)), int(Performance.get_monitor(Performance.OBJECT_COUNT))])
 
+var _nobg_done: bool = false
 func _process(_delta: float) -> void:
 	var now: int = Time.get_ticks_msec()
+	if not _nobg_done and OS.get_environment("DIAG_NOBG") == "1":
+		# As on Android (#605): no SP2 background loader, every bank load runs
+		# on the main thread.
+		_nobg_done = true
+		var loader: Script = load("res://scripts/resources/sp2_background_loader.gd")
+		loader.set("enabled", false)
+		_say("NOBG loader enabled=%s" % str(loader.get("enabled")))
 	_mem_line(now)
 	if not _win_name.is_empty():
 		_win_frames += 1

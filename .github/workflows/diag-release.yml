@@ -234,6 +234,16 @@ jobs:
             grep -a -n 'SCRIPT ERROR' -A2 /mnt/w/play_audit.txt | head -12
             exit 0
           fi
+          if [ "${{ inputs.only }}" = "phoneskills" ]; then
+            DIAG_MODE=skills DIAG_NOBG=1 DIAG_CLASS=마법사 timeout 1500 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_skills.txt 2>&1
+            grep -a 'NOBG\|skills list\|DIAG_CAST\|skills trace' /mnt/w/play_skills.txt | grep -v 'ok=false' | cut -c1-220 | head -200
+            python3 "$GITHUB_WORKSPACE/.github/diag/skill_report.py" /mnt/w/fn_skills.txt 12 || true
+            DIAG_MODE=combat DIAG_NOBG=1 DIAG_PLACE=용의\ 계곡 DIAG_SKIP_WINDOWS=1 timeout 1800 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_place.txt 2>&1
+            grep -a 'NOBG\|PLACE\|combat trace' /mnt/w/play_place.txt | head -80 | cut -c1-600
+            python3 "$GITHUB_WORKSPACE/.github/diag/fn_report.py" /mnt/w/fn_combat.txt | head -60
+            grep -a -n 'SCRIPT ERROR' -A2 /mnt/w/play_skills.txt /mnt/w/play_place.txt | head -12
+            exit 0
+          fi
           if [ "${{ inputs.only }}" = "place" ]; then
             DIAG_MODE=combat DIAG_PLACE=용의\ 계곡 DIAG_SKIP_WINDOWS=1 timeout 1800 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_place.txt 2>&1
             grep -a 'PLACE\|combat trace' /mnt/w/play_place.txt | head -80 | cut -c1-1500
