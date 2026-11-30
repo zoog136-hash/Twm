@@ -63,7 +63,7 @@ func _combat_step(world: Node, now: int) -> void:
 		player.call("set_auto_enabled", true)
 		_combat_trace = FileAccess.open("/mnt/w/fn_combat.txt", FileAccess.WRITE)
 		_combat_trace.store_line("DIAG_TRACE begin combat")
-		Engine.set_meta(&"diag_trace", _combat_trace)
+		if OS.get_environment("DIAG_AUDIT") != "1": Engine.set_meta(&"diag_trace", _combat_trace)
 		_combat_started = now
 		_say("combat trace started (spawned %d) admitted_kinds=%s %s" % [_spawned_ok, _admitted_kinds(), _map_kinds()])
 		return
@@ -92,6 +92,48 @@ func _map_kinds() -> String:
 	var again: Variant = population.call("_preadmit_active_kinds", player_at) if population.has_method("_preadmit_active_kinds") else {}
 	if again is Dictionary: (again as Dictionary)["usec"] = Time.get_ticks_usec() - t0
 	return "regions=%d kinds=%d active_kinds=%d entry_preadmit=%s now_preadmit=%s admitted_after=%s" % [regions, all.size(), active.size(), entry, str(again), _admitted_kinds()]
+
+## Ownership audit (DIAG_AUDIT=1): every frame, a bag or physical-table change
+## without an ownership_revision bump is a mutation site still unmarked; the
+## functions traced in that frame name it.
+var _audit_rev: int = -1
+var _audit_inv: Dictionary = {}
+var _audit_inst: Dictionary = {}
+var _audit_trace: FileAccess
+var _audit_mark: int = 0
+var _audit_hits: Dictionary = {}
+var _audit_frames: int = 0
+func _audit_step(world: Node) -> void:
+	if _audit_trace == null:
+		_audit_trace = FileAccess.open("/mnt/w/fn_audit.txt", FileAccess.WRITE_READ)
+	if not Engine.has_meta(&"diag_trace"): Engine.set_meta(&"diag_trace", _audit_trace)
+	_audit_frames += 1
+	var rev: int = int(world.get("ownership_revision"))
+	var inv: Dictionary = world.get("inventory")
+	var inst: Dictionary = world.get("item_instances")
+	var here: int = _audit_trace.get_position()
+	if rev == _audit_rev and (inv != _audit_inv or inst != _audit_inst):
+		_audit_trace.seek(_audit_mark)
+		var text: String = _audit_trace.get_buffer(here - _audit_mark).get_string_from_utf8()
+		_audit_trace.seek(here)
+		var fns: Dictionary = {}
+		for line: String in text.split("\n"):
+			var parts: PackedStringArray = line.split(" ")
+			if parts.size() >= 3 and parts[0] == "FN": fns[parts[2].get_file()] = true
+		var changed: Array = []
+		for key: Variant in inv:
+			if _audit_inv.get(key) != inv[key]: changed.append(str(key).left(20))
+		for key: Variant in _audit_inv:
+			if not inv.has(key): changed.append("-" + str(key).left(20))
+		var signature: String = ",".join(fns.keys().slice(0, 60))
+		if not _audit_hits.has(signature):
+			_audit_hits[signature] = 0
+			_say("AUDIT unmarked change frame=%d items=%s inst_changed=%s fns=%s" % [_audit_frames, str(changed.slice(0, 6)), str(inst != _audit_inst), signature.left(3000)])
+		_audit_hits[signature] += 1
+	_audit_rev = rev
+	_audit_inv = inv.duplicate(true)
+	_audit_inst = inst.duplicate(true)
+	_audit_mark = _audit_trace.get_position()
 
 func _admitted_kinds() -> String:
 	var scene: Node = get_tree().current_scene
@@ -801,6 +843,7 @@ func _process(_delta: float) -> void:
 				_say("entered game, class=" + str(scene.get("job_class")))
 				_say("entered admitted_kinds=%s last_preadmit=%s" % [_admitted_kinds(), str(scene.get("field_population").get("last_preadmit")) if scene.get("field_population") != null else "-"])
 				_sweep_started = now
+		if entered and OS.get_environment("DIAG_AUDIT") == "1" and _bigbag_done: _audit_step(scene)
 		if entered and OS.get_environment("DIAG_BIGBAG") == "1" and not _bigbag_done and now - _sweep_started > 6000:
 			_grant_big_bag(scene)
 		if now - last_tick >= 1000:
