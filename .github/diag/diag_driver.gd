@@ -76,6 +76,7 @@ func _combat_step(world: Node, now: int) -> void:
 		_combat_trace.close()
 		_combat_done = true
 		_say("combat trace done admitted_kinds=%s" % _admitted_kinds())
+		if OS.get_environment("DIAG_AUDIT") == "1": _say("AUDIT summary frames=%d unmarked_signatures=%d hits=%s" % [_audit_frames, _audit_hits.size(), str(_audit_hits.values())])
 func _map_kinds() -> String:
 	var scene: Node = get_tree().current_scene
 	var population: Variant = scene.get("field_population") if scene != null else null
@@ -1082,6 +1083,7 @@ func _use_trace(world: Node) -> void:
 	Engine.remove_meta(&"diag_trace")
 	trace.close()
 	_say("USEDIAG window slow frames [t ms, frame ms]=%s" % str(slow))
+	if OS.get_environment("DIAG_AUDIT") == "1": _say("AUDIT summary frames=%d unmarked_signatures=%d hits=%s" % [_audit_frames, _audit_hits.size(), str(_audit_hits.values())])
 
 ## Save cost: five quiet saves traced function by function.
 var _save_traced: bool = false

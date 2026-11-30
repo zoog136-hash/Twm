@@ -229,6 +229,8 @@ jobs:
           if [ "${{ inputs.only }}" = "audit" ]; then
             DIAG_MODE=combat DIAG_BIGBAG=1 DIAG_AUDIT=1 DIAG_SKIP_WINDOWS=1 timeout 1800 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_audit.txt 2>&1
             grep -a 'AUDIT\|bigbag granted\|combat trace done' /mnt/w/play_audit.txt | head -60 | cut -c1-3200
+            DIAG_MODE=use DIAG_BIGBAG=1 DIAG_AUDIT=1 DIAG_SKIP_WINDOWS=1 timeout 1500 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_audit_use.txt 2>&1
+            grep -a 'AUDIT' /mnt/w/play_audit_use.txt | head -60 | cut -c1-3200
             grep -a -n 'SCRIPT ERROR' -A2 /mnt/w/play_audit.txt | head -12
             exit 0
           fi
