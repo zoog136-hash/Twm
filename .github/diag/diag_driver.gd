@@ -895,6 +895,22 @@ func _use_trace(world: Node) -> void:
 		await get_tree().process_frame
 		plain.append([call_us, Time.get_ticks_usec() - p1])
 	_say("USEDIAG untraced [potion call us, next frame us]=%s" % str(plain))
+	var stack: Script = load("res://scripts/loot/current523_native_stack.gd")
+	var buff_names: Array = []
+	for key: Variant in (world.get("inventory") as Dictionary).keys():
+		var rec: Dictionary = world.call("_find_catalog_item_record", str(key))
+		if not rec.is_empty() and str(stack.call("profile", rec).get("kind", "")) == "buff": buff_names.append(str(key))
+	var buff_spans: Array = []
+	for item_name: String in buff_names.slice(0, 4):
+		(world.get("item_use_cooldowns") as Dictionary).clear()
+		var before: int = int((world.get("inventory") as Dictionary).get(item_name, 0))
+		var b0: int = Time.get_ticks_usec()
+		world.call("_use_quick_item", item_name)
+		var call_us: int = Time.get_ticks_usec() - b0
+		var b1: int = Time.get_ticks_usec()
+		await get_tree().process_frame
+		buff_spans.append([item_name.left(24), before - int((world.get("inventory") as Dictionary).get(item_name, 0)), call_us, Time.get_ticks_usec() - b1])
+	_say("USEDIAG buff uses (of %d) [name, used, call us, next frame us]=%s" % [buff_names.size(), str(buff_spans)])
 	var parts: Dictionary = {
 		"hud_potion_name": func() -> void: world.call("hud_potion_name"),
 		"refresh_inventory_hud": func() -> void: world.call("_refresh_inventory_hud"),
