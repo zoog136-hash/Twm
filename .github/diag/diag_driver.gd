@@ -65,7 +65,7 @@ func _combat_step(world: Node, now: int) -> void:
 		_combat_trace.store_line("DIAG_TRACE begin combat")
 		Engine.set_meta(&"diag_trace", _combat_trace)
 		_combat_started = now
-		_say("combat trace started (spawned %d) admitted_kinds=%s" % [_spawned_ok, _admitted_kinds()])
+		_say("combat trace started (spawned %d) admitted_kinds=%s %s" % [_spawned_ok, _admitted_kinds(), _map_kinds()])
 		return
 	if now - _last_refill > 4000:
 		_last_refill = now
@@ -76,6 +76,18 @@ func _combat_step(world: Node, now: int) -> void:
 		_combat_trace.close()
 		_combat_done = true
 		_say("combat trace done admitted_kinds=%s" % _admitted_kinds())
+func _map_kinds() -> String:
+	var scene: Node = get_tree().current_scene
+	var population: Variant = scene.get("field_population") if scene != null else null
+	if population == null or population.get("field") == null: return "-"
+	var all: Dictionary = {}; var active: Dictionary = {}; var regions: int = 0
+	for region: Dictionary in population.field.data["monster_spawn"]:
+		regions += 1
+		for name_value: Variant in region.get("monster_types", []):
+			all[str(name_value)] = true
+			if population.call("_zone_active", region): active[str(name_value)] = true
+	return "regions=%d kinds=%d active_kinds=%d" % [regions, all.size(), active.size()]
+
 func _admitted_kinds() -> String:
 	var scene: Node = get_tree().current_scene
 	var service: Variant = scene.get("patch523_npc_spells") if scene != null else null
