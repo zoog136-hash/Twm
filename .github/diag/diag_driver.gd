@@ -939,6 +939,26 @@ func _use_trace(world: Node) -> void:
 			(parts[part] as Callable).call()
 			spans.append(Time.get_ticks_usec() - q0)
 		_say("USEDIAG part %s usec=%s" % [part, str(spans)])
+	var hitch: Script = load("res://scripts/boot/frame_hitch_log.gd")
+	for round: int in 4:
+		world.set("gold", int(world.get("gold")) + 1)
+		var before: Dictionary = (hitch.get("_details") as Dictionary).duplicate(true)
+		var s0: int = Time.get_ticks_usec()
+		var saved: Variant = world.call("_save_game", true, {}, {}, false, true)
+		var main_us: int = Time.get_ticks_usec() - s0
+		var after: Dictionary = hitch.get("_details") as Dictionary
+		var stages: Array = []
+		for key: Variant in after:
+			if not str(key).begins_with("save."): continue
+			var was: int = int((before.get(key, [0, 0, 0]) as Array)[0])
+			var spent: int = int((after[key] as Array)[0]) - was
+			if spent > 0: stages.append([str(key), spent])
+		var w0: int = Time.get_ticks_usec()
+		while bool(world.call("background_save_pending")):
+			await get_tree().process_frame
+			world.call("_finish_background_save", false)
+		_say("USEDIAG bgsave %d result=%s main_us=%d worker_wait_us=%d stages=%s" % [round, str(saved), main_us, Time.get_ticks_usec() - w0, str(stages)])
+		await get_tree().process_frame
 	var trace := FileAccess.open("/mnt/w/fn_use.txt", FileAccess.WRITE)
 	Engine.set_meta(&"diag_trace", trace)
 	trace.store_line("DIAG_TRACE begin use")
