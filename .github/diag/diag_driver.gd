@@ -67,7 +67,8 @@ func _place_step(world: Node, now: int) -> bool:
 		var land: int = int(field.native_land.get("ID", -1)) if field.get("native_land") is Dictionary else -1
 		var hits: Array = []
 		for area: Dictionary in images.call("areas", land):
-			if str(area.name).contains(want): hits.append(area)
+			if str(area.name).contains(want) and (not str(area.name).contains("삼거리") or want.contains("삼거리") or true): hits.append(area)
+		hits.sort_custom(func(a, b): return str(a.name).contains("삼거리") and not str(b.name).contains("삼거리"))
 		_say("PLACE land=%d matches=%s" % [land, str(hits.map(func(a): return [a.name, a.rect, a.area_id]))])
 		if hits.is_empty():
 			var defs: Script = load("res://scripts/resources/current523_definition_rows.gd")
@@ -75,10 +76,12 @@ func _place_step(world: Node, now: int) -> bool:
 			for id: Variant in defs.call("column", "UIMapArea", "ID"):
 				var row: Dictionary = defs.call("row", "UIMapArea", int(id))
 				var text: String = str(defs.call("row", "DescData_Korean", int(row.get("DescID", -1))).get("Description", ""))
-				if text.contains(want):
+				if text.contains(want) or text.contains("삼거리"):
 					var terr: Dictionary = defs.call("row", "Territories", int(row.get("TerritoryID", -1)))
 					found.append([int(id), text, int(terr.get("LandID", -1)), bool(row.get("IsHide", false))])
 			_say("PLACE elsewhere %s" % str(found))
+			found = found.filter(func(f): return str(f[1]).contains(want))
+			found.sort_custom(func(a, b): return str(a[1]).contains("삼거리") and not str(b[1]).contains("삼거리"))
 			if found.is_empty() or _place_tries > 0:
 				_place_state = 9
 				_combat_done = true
