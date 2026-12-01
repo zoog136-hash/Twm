@@ -279,6 +279,8 @@ jobs:
             grep -a 'combat trace\|combat region\|DIAG_SPAWN_OK\|bigbag granted' /mnt/w/play_hunt.txt | head -20 | cut -c1-600
             grep -a 'stage=preadmit_kinds\|entered admitted\|world_deferred_ready' /mnt/w/play_hunt.txt | head -12 | cut -c1-400
             python3 "$GITHUB_WORKSPACE/.github/diag/fn_report.py" /mnt/w/fn_combat.txt | head -90
+            echo "----- callers of the hot readers"
+            FN_WATCH="current523_definition_rows.gd:row,current523_definition_rows.gd:_open,current523_definition_rows.gd:_joined_row,patch523_monster_drops.gd:_source_integer,invoke_debuff.gd:control_active,halphas_combat_adapter.gd:enabled,source_presentation_policy.gd:duration,reference_sp2_prepared_bank.gd:freeze,current523_aden_source_field.gd:_source_chunk,source_main_hud.gd:feature_window_is_open,local_skill_runtime.gd:active" python3 "$GITHUB_WORKSPACE/.github/diag/fn_report.py" /mnt/w/fn_combat.txt | grep -a -A6 "^--- callers of\|^--- recent chain" | head -120
             echo "----- hitch details during hunt"
             grep -a 'ev=alive' /mnt/w/play_hunt.txt | grep -o 'detail_top=[^ ]*' | tail -12
             grep -a -n 'SCRIPT ERROR' -A2 /mnt/w/play_hunt.txt | head -12
