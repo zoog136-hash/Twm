@@ -506,6 +506,115 @@ var _lobby_at: int = 0
 var _lobby_step: int = 0
 var _gacha_stage: int = 0
 var _gacha_at: int = 0
+## DIAG_MODE=cards: (A) companion doll + relic, 10 s traced (preview.cached
+## cost per advance, cooked or raw); (B) original skill card window with a
+## large deck: nodes, memory, frame times, playing UI animations while open,
+## per tab, and after closing.
+var _cards_stage: int = 0
+var _cards_at: int = 0
+var _cards_last: int = 0
+var _cards_frames: Array = []
+var _cards_window: Variant = null
+func _cards_status(tag: String) -> String:
+	var rss: String = ""; var hwm: String = ""
+	var f := FileAccess.open("/proc/self/status", FileAccess.READ)
+	if f != null:
+		while not f.eof_reached():
+			var line: String = f.get_line()
+			if line.begins_with("VmRSS:"): rss = line.substr(6).strip_edges()
+			if line.begins_with("VmHWM:"): hwm = line.substr(6).strip_edges()
+	var playing: int = 0; var playing_hidden: int = 0; var scenes: int = 0
+	var stack: Array = [get_tree().root]
+	var SCENE: Script = load("res://scripts/ui/original_ui/sprite_scene.gd")
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n.get_script() == SCENE:
+			scenes += 1
+			if bool(n.get("_playing")):
+				playing += 1
+				if n is CanvasItem and not (n as CanvasItem).is_visible_in_tree(): playing_hidden += 1
+		stack.append_array(n.get_children())
+	var avg: float = 0.0; var mx: float = 0.0
+	if not _cards_frames.is_empty():
+		for v: int in _cards_frames: avg += v; mx = maxf(mx, v)
+		avg /= _cards_frames.size()
+	var out: String = "CARDS %s nodes=%d objs=%d rss=%s hwm=%s static=%dMB tex=%dMB scenes=%d playing=%d playing_hidden=%d frames=%d avg_ms=%.1f max_ms=%.1f" % [tag, Performance.get_monitor(Performance.OBJECT_NODE_COUNT), Performance.get_monitor(Performance.OBJECT_COUNT), rss, hwm, OS.get_static_memory_usage() / 1048576, int(Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED)) / 1048576, scenes, playing, playing_hidden, _cards_frames.size(), avg / 1000.0, mx / 1000.0]
+	_cards_frames.clear()
+	return out
+
+func _cards_step(world: Node, now: int) -> void:
+	if _combat_done: return
+	var t: int = Time.get_ticks_usec()
+	if _cards_last > 0: _cards_frames.append(t - _cards_last)
+	_cards_last = t
+	var hud: Variant = world.get("hud")
+	if _cards_stage == 0:
+		_say(_cards_status("baseline"))
+		var awakening: Variant = world.get("option_awakening")
+		var catalog: Dictionary = awakening.core.catalog if awakening != null else {}
+		var dolls: Dictionary = catalog.get("마법인형", {})
+		var relics: Dictionary = catalog.get("성물", {})
+		_say("CARDS dolls=%d relics=%d" % [dolls.size(), relics.size()])
+		if not dolls.is_empty(): world.call("_apply_doll_visual", dolls.values()[0])
+		if not relics.is_empty(): world.call("_apply_relic_visual", relics.values()[0])
+		_cards_stage = 1; _cards_at = now
+		return
+	if _cards_stage == 1:
+		if now - _cards_at < 4000: return
+		var doll: Variant = world.get("doll_motion")
+		var actor: Variant = doll.get("native_actor") if doll != null else null
+		_say("CARDS doll native=%s installed=%s cooked=%s visible=%s" % [str(doll.get("native_enabled")) if doll != null else "-", str(actor.call("installed")) if actor != null else "-", str(actor.get("_cooked") != null) if actor != null else "-", str(actor.is_visible_in_tree()) if actor != null else "-"])
+		_combat_trace = FileAccess.open("/mnt/w/fn_combat.txt", FileAccess.WRITE)
+		_combat_trace.store_line("DIAG_TRACE begin combat")
+		Engine.set_meta(&"diag_trace", _combat_trace)
+		_cards_frames.clear()
+		_cards_stage = 2; _cards_at = now
+		return
+	if _cards_stage == 2:
+		if now - _cards_at < 10000: return
+		Engine.remove_meta(&"diag_trace")
+		_combat_trace.store_line("DIAG_TRACE end combat 10000 ms")
+		_combat_trace.close()
+		_say(_cards_status("companion"))
+		var cards: Object = world.get("skill_cards523")
+		var rows: Script = load("res://scripts/resources/current523_definition_rows.gd")
+		var picked: Array = []
+		for value: Variant in rows.call("column", "BuffCard", "ID"):
+			var card: Dictionary = cards.call("card", int(value))
+			if card.is_empty() or int(card.get("SpellClassID", 0)) <= 0: continue
+			picked.append(int(value)); picked.append(int(value))
+			if picked.size() >= int(OS.get_environment("DIAG_CARDS") if OS.get_environment("DIAG_CARDS") != "" else "240"): break
+		var got: Variant = cards.call("acquire", picked, {})
+		_say("CARDS acquire %d -> %s deck=%d" % [picked.size(), str(got).left(160), (world.call("skill_card523_deck") as Array).size()])
+		_say(_cards_status("before_open"))
+		var opened_at: int = Time.get_ticks_usec()
+		hud.call("open_skill_cards")
+		_say("CARDS open_call_ms=%.1f status=%s" % [(Time.get_ticks_usec() - opened_at) / 1000.0, str(hud.get("original_main_ui_status").get("skill_cards_window", {})).left(300)])
+		var ctl: Variant = hud.get("original_main_ui_controller")
+		var windows: Variant = ctl.get("_feature_windows") if ctl != null else null
+		if windows is Dictionary: _cards_window = windows.get("skill_cards")
+		_cards_stage = 3; _cards_at = now
+		return
+	if _cards_stage >= 3 and _cards_stage < 9:
+		if now - _cards_at < 2000: return
+		_cards_at = now
+		var labels: Array = ["open_1", "open_2", "compose_1", "compose_2", "closed_1", "closed_2"]
+		_say(_cards_status(labels[_cards_stage - 3]))
+		if _cards_stage == 4 and _cards_window != null:
+			var at: int = Time.get_ticks_usec()
+			var r: Variant = _cards_window.call("_tab", "compose")
+			_say("CARDS tab compose ms=%.1f result=%s" % [(Time.get_ticks_usec() - at) / 1000.0, str(r).left(200)])
+		if _cards_stage == 6:
+			var at2: int = Time.get_ticks_usec()
+			var ctl2: Variant = hud.get("original_main_ui_controller")
+			ctl2.call("close_feature_windows")
+			if hud.has_method("_close_workspace"): hud.call("_close_workspace")
+			_say("CARDS close ms=%.1f" % ((Time.get_ticks_usec() - at2) / 1000.0))
+		_cards_stage += 1
+		if _cards_stage == 9:
+			_combat_done = true
+			_say("combat trace done (cards)")
+
 func _gacha_step(world: Node, now: int) -> void:
 	if _combat_done: return
 	var hud: Variant = world.get("hud")
@@ -986,10 +1095,12 @@ func _process(_delta: float) -> void:
 			_boss_visual_step(scene, now)
 		elif entered and OS.get_environment("DIAG_MODE") == "gacha" and now - _sweep_started > 8000:
 			_gacha_step(scene, now)
-		elif entered and OS.get_environment("DIAG_SKIP_WINDOWS") != "1" and not OS.get_environment("DIAG_MODE") in ["combat", "skills", "bossvis", "gacha"] and not get_tree().paused and now - _sweep_started > 15000 and _win_index < WINDOWS.size() and now - _win_last > 2500:
+		elif entered and OS.get_environment("DIAG_MODE") == "cards" and now - _sweep_started > 8000:
+			_cards_step(scene, now)
+		elif entered and OS.get_environment("DIAG_SKIP_WINDOWS") != "1" and not OS.get_environment("DIAG_MODE") in ["combat", "skills", "bossvis", "gacha", "cards"] and not get_tree().paused and now - _sweep_started > 15000 and _win_index < WINDOWS.size() and now - _win_last > 2500:
 			_win_last = now
 			_window_step(scene)
-		if now - world_at >= int(PLAY_SECONDS * 1000.0) and OS.get_environment("DIAG_MODE") != "pixels" and not (OS.get_environment("DIAG_MODE") in ["skills", "bossvis", "gacha"] and not _combat_done):
+		if now - world_at >= int(PLAY_SECONDS * 1000.0) and OS.get_environment("DIAG_MODE") != "pixels" and not (OS.get_environment("DIAG_MODE") in ["skills", "bossvis", "gacha", "cards"] and not _combat_done):
 			_say("DIAG_DONE survived %.0fs in world" % PLAY_SECONDS)
 			get_tree().quit(0)
 	if now - started > int(OS.get_environment("DIAG_TIMEOUT_S") if not OS.get_environment("DIAG_TIMEOUT_S").is_empty() else "2400") * 1000:

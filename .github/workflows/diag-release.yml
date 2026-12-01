@@ -234,6 +234,13 @@ jobs:
             grep -a -n 'SCRIPT ERROR' -A2 /mnt/w/play_audit.txt | head -12
             exit 0
           fi
+          if [ "${{ inputs.only }}" = "cards" ]; then
+            DIAG_MODE=cards DIAG_NOBG=1 timeout 1500 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_cards.txt 2>&1
+            grep -a 'CARDS\|NOBG\|combat trace' /mnt/w/play_cards.txt | cut -c1-700 | head -60
+            python3 "$GITHUB_WORKSPACE/.github/diag/fn_report.py" /mnt/w/fn_combat.txt | head -70
+            grep -a -n 'SCRIPT ERROR' -A3 /mnt/w/play_cards.txt | head -20
+            exit 0
+          fi
           if [ "${{ inputs.only }}" = "phoneskills" ]; then
             DIAG_MODE=skills DIAG_NOBG=1 DIAG_CLASS=마법사 timeout 1500 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_skills.txt 2>&1
             grep -a 'NOBG\|skills list\|DIAG_CAST\|skills trace' /mnt/w/play_skills.txt | grep -v 'ok=false' | cut -c1-220 | head -200
