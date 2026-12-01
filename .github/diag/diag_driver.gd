@@ -579,6 +579,12 @@ func _cards_step(world: Node, now: int) -> void:
 			if path0.get_file().begins_with("doll_") or path0.get_file().begins_with("relic_"):
 				for k0: String in cache0[path0].entries: _say("CARDS cooked_entry %s %s" % [path0.get_file(), k0.replace("\n", " ").left(900)])
 		_say("CARDS runtime_request %s" % JSON.stringify(actor.call("source_bank_request_context")).left(1500))
+		var bank0: Script = load("res://scripts/resources/current523_source_bank.gd")
+		var key0: String = str(actor.get("reference_bank_status").get("request_key", ""))
+		var sel0: Dictionary = bank0.call("select_card", key0, actor.call("source_bank_request_context"))
+		var in0: Dictionary = store0.call("selection_inputs", sel0, str(actor.get("playback_mode_override")))
+		_say("CARDS runtime_inputs key=%s ok=%s %s" % [key0, str(sel0.get("ok")), var_to_str(in0).replace("\n", " ").left(900)])
+		_say("CARDS runtime_lookup %s" % str(not (store0.call("lookup_inputs", in0) as Dictionary).is_empty()))
 		_say("CARDS cooked_available=%s player_cooked=%s doll_status=%s" % [str(store.call("available")), str((world.get("player") as Node).get("original_source_preview").get("_cooked") != null), JSON.stringify(actor.get("reference_bank_status")).left(700) if actor != null else "-"])
 		_combat_trace = FileAccess.open("/mnt/w/fn_combat.txt", FileAccess.WRITE)
 		_combat_trace.store_line("DIAG_TRACE begin combat")
