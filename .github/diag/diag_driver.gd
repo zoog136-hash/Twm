@@ -565,6 +565,15 @@ func _cards_step(world: Node, now: int) -> void:
 		var actor: Variant = doll.get("native_actor") if doll != null else null
 		_say("CARDS doll native=%s installed=%s cooked=%s visible=%s" % [str(doll.get("native_enabled")) if doll != null else "-", str(actor.call("installed")) if actor != null else "-", str(actor.get("_cooked") != null) if actor != null else "-", str(actor.is_visible_in_tree()) if actor != null else "-"])
 		var store: Script = load("res://scripts/resources/cooked_actor_store.gd")
+		var store0: Script = load("res://scripts/resources/cooked_actor_store.gd")
+		var root0: String = str(store0.call("root"))
+		var dolls_on_disk: int = 0; var relics_on_disk: int = 0
+		var dir := DirAccess.open(root0.path_join("actors")) if not root0.is_empty() else null
+		if dir != null:
+			for f: String in dir.get_files():
+				if f.begins_with("doll_"): dolls_on_disk += 1
+				if f.begins_with("relic_"): relics_on_disk += 1
+		_say("CARDS store root=%s doll_files=%d relic_files=%d stats=%s missing=%s doll_actor_cooked=%s record=%s" % [root0, dolls_on_disk, relics_on_disk, JSON.stringify(store0.call("stats")).left(900), JSON.stringify(store0.get("_missing")).left(900), str(actor.call("cooked_actor")) if actor != null else "-", JSON.stringify(actor.get("_record")).left(400) if actor != null else "-"])
 		_say("CARDS cooked_available=%s player_cooked=%s doll_status=%s" % [str(store.call("available")), str((world.get("player") as Node).get("original_source_preview").get("_cooked") != null), JSON.stringify(actor.get("reference_bank_status")).left(700) if actor != null else "-"])
 		_combat_trace = FileAccess.open("/mnt/w/fn_combat.txt", FileAccess.WRITE)
 		_combat_trace.store_line("DIAG_TRACE begin combat")
