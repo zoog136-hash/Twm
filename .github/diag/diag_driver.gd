@@ -564,6 +564,8 @@ func _cards_step(world: Node, now: int) -> void:
 		var doll: Variant = world.get("doll_motion")
 		var actor: Variant = doll.get("native_actor") if doll != null else null
 		_say("CARDS doll native=%s installed=%s cooked=%s visible=%s" % [str(doll.get("native_enabled")) if doll != null else "-", str(actor.call("installed")) if actor != null else "-", str(actor.get("_cooked") != null) if actor != null else "-", str(actor.is_visible_in_tree()) if actor != null else "-"])
+		var store: Script = load("res://scripts/resources/cooked_actor_store.gd")
+		_say("CARDS cooked_available=%s player_cooked=%s doll_status=%s" % [str(store.call("available")), str((world.get("player") as Node).get("original_source_preview").get("_cooked") != null), JSON.stringify(actor.get("reference_bank_status")).left(700) if actor != null else "-"])
 		_combat_trace = FileAccess.open("/mnt/w/fn_combat.txt", FileAccess.WRITE)
 		_combat_trace.store_line("DIAG_TRACE begin combat")
 		Engine.set_meta(&"diag_trace", _combat_trace)
@@ -571,6 +573,10 @@ func _cards_step(world: Node, now: int) -> void:
 		_cards_stage = 2; _cards_at = now
 		return
 	if _cards_stage == 2:
+		var pl: Node2D = world.get("player")
+		if pl != null:
+			var phase: int = int((now - _cards_at) / 1500) % 4
+			pl.global_position += [Vector2(4, 0), Vector2(0, 4), Vector2(-4, 0), Vector2(0, -4)][phase]
 		if now - _cards_at < 10000: return
 		Engine.remove_meta(&"diag_trace")
 		_combat_trace.store_line("DIAG_TRACE end combat 10000 ms")
