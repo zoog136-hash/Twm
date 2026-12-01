@@ -15,6 +15,7 @@ on:
       limit: {description: 'actors per shard (0 = all; >0 publishes a -trial release)', required: true, default: '0'}
       lossless: {description: 'RGBA8 everywhere instead of ETC2 opaque pages', required: true, default: 'false'}
       kinds: {description: 'npc,class,transform,effect', required: true, default: 'npc,class,transform,effect'}
+      tag_suffix: {description: 'release tag suffix (e.g. r6); empty replaces the base tag', required: false, default: ''}
   push:
     branches: [cook-actors]
     paths: ['.github/cook-request.json', '.github/workflows/cook-actors.yml']
@@ -62,6 +63,7 @@ jobs:
           tag="cooked-${source_tag#pack-}-v2"
           [ "$limit" = "0" ] || tag="$tag-trial"
           [ "$lossless" = "false" ] && tag="$tag-block"
+          if [ -n "${{ inputs.tag_suffix }}" ]; then tag="$tag-${{ inputs.tag_suffix }}"; fi
           matrix=$(python3 -c "import json;print(json.dumps(list(range($shards))))")
           { echo "source_tag=$source_tag"; echo "code_sha=$code_sha"; echo "shards=$shards"; echo "limit=$limit"; echo "lossless=$lossless"; echo "kinds=$kinds"
             echo "cooked_id=$cooked_id"; echo "tag=$tag"; echo "matrix=$matrix"; } >> "$GITHUB_OUTPUT"
