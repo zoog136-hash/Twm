@@ -156,6 +156,7 @@ jobs:
           done < names.txt
           df -h /mnt
       - name: Play (town 60 s, then field monsters) and report per-second CPU
+        env: {GH_TOKEN: '${{ github.token }}'}
         run: |
           set +e
           cd /mnt/w/game
