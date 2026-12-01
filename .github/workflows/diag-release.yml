@@ -240,7 +240,7 @@ jobs:
               df -h /mnt | tail -1
               mkdir -p /mnt/w/cooked && cd /mnt/w/cooked
               for part in twilight523-cooked-1of2.zip twilight523-cooked-2of2.zip; do
-                gh release download cooked-63fb1355-v2-r5 -R "$GITHUB_REPOSITORY" -p "$part" -D /mnt/w/cooked
+                gh release download "${COOKED_TAG:-cooked-63fb1355-v2-r6}" -R "$GITHUB_REPOSITORY" -p "$part" -D /mnt/w/cooked
                 unzip -q -o "/mnt/w/cooked/$part" -d /mnt/w/cooked/x && rm -f "/mnt/w/cooked/$part"
               done
               tagdir=$(find /mnt/w/cooked/x -maxdepth 4 -type d -name v2 | head -1)
