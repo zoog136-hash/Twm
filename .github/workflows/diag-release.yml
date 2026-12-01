@@ -234,8 +234,21 @@ jobs:
             grep -a -n 'SCRIPT ERROR' -A2 /mnt/w/play_audit.txt | head -12
             exit 0
           fi
-          if [ "${{ inputs.only }}" = "cards" ]; then
-            DIAG_MODE=cards DIAG_NOBG=1 timeout 1500 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_cards.txt 2>&1
+          if [ "${{ inputs.only }}" = "cards" ] || [ "${{ inputs.only }}" = "cookedcards" ]; then
+            COOKED_ARG=""
+            if [ "${{ inputs.only }}" = "cookedcards" ]; then
+              df -h /mnt | tail -1
+              mkdir -p /mnt/w/cooked && cd /mnt/w/cooked
+              for part in twilight523-cooked-1of2.zip twilight523-cooked-2of2.zip; do
+                gh release download cooked-63fb1355-v2-r5 -R "$GITHUB_REPOSITORY" -p "$part" -D /mnt/w/cooked
+                unzip -q -o "/mnt/w/cooked/$part" -d /mnt/w/cooked/x && rm -f "/mnt/w/cooked/$part"
+              done
+              tagdir=$(find /mnt/w/cooked/x -maxdepth 4 -type d -name v2 | head -1)
+              echo "cooked tag dir: $tagdir"; ls "$tagdir" | head; du -sh /mnt/w/cooked/x
+              COOKED_ARG="--twilight-cooked-actors=$(dirname "$tagdir")"
+              cd - >/dev/null
+            fi
+            DIAG_MODE=cards DIAG_NOBG=1 timeout 1500 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 $COOKED_ARG > /mnt/w/play_cards.txt 2>&1
             grep -a 'CARDS\|NOBG\|combat trace' /mnt/w/play_cards.txt | cut -c1-700 | head -60
             python3 "$GITHUB_WORKSPACE/.github/diag/fn_report.py" /mnt/w/fn_combat.txt | head -70
             grep -a -n 'SCRIPT ERROR' -A3 /mnt/w/play_cards.txt | head -20
