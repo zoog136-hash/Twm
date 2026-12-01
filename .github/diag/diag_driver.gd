@@ -1065,6 +1065,8 @@ func _process(_delta: float) -> void:
 		_nobg_done = true
 		var loader: Script = load("res://scripts/resources/sp2_background_loader.gd")
 		loader.set("enabled", false)
+		# Android has no screen copy either (cooked entries are keyed on it).
+		load("res://scripts/animation/source_sp2_compositor.gd").set("screen_copy_available", false)
 		_say("NOBG loader enabled=%s" % str(loader.get("enabled")))
 	_mem_line(now)
 	if not _win_name.is_empty():
