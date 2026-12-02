@@ -669,7 +669,7 @@ func _levelup_step(world: Node, now: int) -> void:
 			var before: int = int(world.get("level"))
 			world.set("experience", int(world.get("exp_need")))
 			var pending_before: int = (world.get("original_skills").catalog.learned as Dictionary).size()
-			if i == 1: Engine.set_meta(&"diag_trace", _combat_trace)
+			if i == 1 and OS.get_environment("DIAG_LV_NOTRACE") != "1": Engine.set_meta(&"diag_trace", _combat_trace)
 			var t: int = Time.get_ticks_usec()
 			world.call("_check_level_up")
 			var ms: float = (Time.get_ticks_usec() - t) / 1000.0
@@ -678,7 +678,7 @@ func _levelup_step(world: Node, now: int) -> void:
 		var cards2: Object = world.get("skill_cards523")
 		var ten: Array = _lv_ids.slice(230, 240)
 		if ten.size() < 10: ten = _lv_ids.slice(0, 10)
-		Engine.set_meta(&"diag_trace", _combat_trace)
+		if OS.get_environment("DIAG_LV_NOTRACE") != "1": Engine.set_meta(&"diag_trace", _combat_trace)
 		_combat_trace.store_line("DIAG_TRACE mark acquire")
 		var t2: int = Time.get_ticks_usec()
 		var got2: Dictionary = cards2.call("acquire", ten, {})
