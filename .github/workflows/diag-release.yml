@@ -235,6 +235,13 @@ jobs:
             grep -a -n 'SCRIPT ERROR' -A2 /mnt/w/play_audit.txt | head -12
             exit 0
           fi
+          if [ "${{ inputs.only }}" = "levelup" ]; then
+            DIAG_MODE=levelup DIAG_NOBG=1 timeout 1500 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_lv.txt 2>&1
+            grep -a 'LVDIAG\|combat trace' /mnt/w/play_lv.txt | cut -c1-400 | head -40
+            FN_WATCH="skill_card523.gd:_learn_into,skill_catalog.gd:source_learning_status,skill_catalog.gd:record_for,skill_catalog.gd:export_state" python3 "$GITHUB_WORKSPACE/.github/diag/fn_report.py" /mnt/w/fn_combat.txt | head -120
+            grep -a -n 'SCRIPT ERROR' -A3 /mnt/w/play_lv.txt | head -20
+            exit 0
+          fi
           if [ "${{ inputs.only }}" = "cards" ] || [ "${{ inputs.only }}" = "cookedcards" ]; then
             COOKED_ARG=""
             if [ "${{ inputs.only }}" = "cookedcards" ]; then

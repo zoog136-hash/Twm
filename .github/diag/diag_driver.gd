@@ -641,6 +641,61 @@ func _cards_step(world: Node, now: int) -> void:
 			_combat_done = true
 			_say("combat trace done (cards)")
 
+## DIAG_MODE=levelup: hold ~240 skill cards (most above the character's
+## level), then time level-ups (learn_pending) and a 10-card acquire, traced.
+var _lv_stage: int = 0
+var _lv_at: int = 0
+var _lv_ids: Array = []
+func _levelup_step(world: Node, now: int) -> void:
+	if _combat_done: return
+	if _lv_stage == 0:
+		var cards: Object = world.get("skill_cards523")
+		var rows: Script = load("res://scripts/resources/current523_definition_rows.gd")
+		for value: Variant in rows.call("column", "BuffCard", "ID"):
+			var card: Dictionary = cards.call("card", int(value))
+			if card.is_empty() or int(card.get("SpellClassID", 0)) <= 0: continue
+			_lv_ids.append(int(value))
+		var first: Array = _lv_ids.slice(0, 230)
+		var t0: int = Time.get_ticks_usec()
+		var got: Dictionary = cards.call("acquire", first, {})
+		_say("LVDIAG level=%d job=%s cards_total=%d acquire230_ms=%.1f ok=%s" % [int(world.get("level")), str(world.get("job_class")), _lv_ids.size(), (Time.get_ticks_usec() - t0) / 1000.0, str(got.get("ok"))])
+		_lv_stage = 1; _lv_at = now
+		return
+	if _lv_stage == 1:
+		if now - _lv_at < 3000: return
+		_combat_trace = FileAccess.open("/mnt/w/fn_combat.txt", FileAccess.WRITE)
+		_combat_trace.store_line("DIAG_TRACE begin combat")
+		for i: int in 6:
+			var before: int = int(world.get("level"))
+			world.set("experience", int(world.get("exp_need")))
+			var pending_before: int = (world.get("original_skills").catalog.learned as Dictionary).size()
+			if i == 1: Engine.set_meta(&"diag_trace", _combat_trace)
+			var t: int = Time.get_ticks_usec()
+			world.call("_check_level_up")
+			var ms: float = (Time.get_ticks_usec() - t) / 1000.0
+			if i == 1: Engine.remove_meta(&"diag_trace")
+			_say("LVDIAG levelup %d -> %d ms=%.1f learned %d -> %d" % [before, int(world.get("level")), ms, pending_before, (world.get("original_skills").catalog.learned as Dictionary).size()])
+		var cards2: Object = world.get("skill_cards523")
+		var ten: Array = _lv_ids.slice(230, 240)
+		if ten.size() < 10: ten = _lv_ids.slice(0, 10)
+		Engine.set_meta(&"diag_trace", _combat_trace)
+		_combat_trace.store_line("DIAG_TRACE mark acquire")
+		var t2: int = Time.get_ticks_usec()
+		var got2: Dictionary = cards2.call("acquire", ten, {})
+		var ms2: float = (Time.get_ticks_usec() - t2) / 1000.0
+		var t3: int = Time.get_ticks_usec()
+		world.get("hud").call("present_skill_card_draw", got2.get("results", []), "diag")
+		var ms3: float = (Time.get_ticks_usec() - t3) / 1000.0
+		Engine.remove_meta(&"diag_trace")
+		_combat_trace.store_line("DIAG_TRACE end combat 1000 ms")
+		_combat_trace.close()
+		_say("LVDIAG acquire10_ms=%.1f present_ms=%.1f ok=%s" % [ms2, ms3, str(got2.get("ok"))])
+		_lv_stage = 2; _lv_at = now
+		return
+	if _lv_stage == 2 and now - _lv_at > 3000:
+		_combat_done = true
+		_say("combat trace done (levelup)")
+
 func _gacha_step(world: Node, now: int) -> void:
 	if _combat_done: return
 	var hud: Variant = world.get("hud")
@@ -1125,10 +1180,12 @@ func _process(_delta: float) -> void:
 			_gacha_step(scene, now)
 		elif entered and OS.get_environment("DIAG_MODE") == "cards" and now - _sweep_started > 8000:
 			_cards_step(scene, now)
-		elif entered and OS.get_environment("DIAG_SKIP_WINDOWS") != "1" and not OS.get_environment("DIAG_MODE") in ["combat", "skills", "bossvis", "gacha", "cards"] and not get_tree().paused and now - _sweep_started > 15000 and _win_index < WINDOWS.size() and now - _win_last > 2500:
+		elif entered and OS.get_environment("DIAG_MODE") == "levelup" and now - _sweep_started > 8000:
+			_levelup_step(scene, now)
+		elif entered and OS.get_environment("DIAG_SKIP_WINDOWS") != "1" and not OS.get_environment("DIAG_MODE") in ["combat", "skills", "bossvis", "gacha", "cards", "levelup"] and not get_tree().paused and now - _sweep_started > 15000 and _win_index < WINDOWS.size() and now - _win_last > 2500:
 			_win_last = now
 			_window_step(scene)
-		if now - world_at >= int(PLAY_SECONDS * 1000.0) and OS.get_environment("DIAG_MODE") != "pixels" and not (OS.get_environment("DIAG_MODE") in ["skills", "bossvis", "gacha", "cards"] and not _combat_done):
+		if now - world_at >= int(PLAY_SECONDS * 1000.0) and OS.get_environment("DIAG_MODE") != "pixels" and not (OS.get_environment("DIAG_MODE") in ["skills", "bossvis", "gacha", "cards", "levelup"] and not _combat_done):
 			_say("DIAG_DONE survived %.0fs in world" % PLAY_SECONDS)
 			get_tree().quit(0)
 	if now - started > int(OS.get_environment("DIAG_TIMEOUT_S") if not OS.get_environment("DIAG_TIMEOUT_S").is_empty() else "2400") * 1000:
