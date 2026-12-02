@@ -690,6 +690,24 @@ func _levelup_step(world: Node, now: int) -> void:
 		_combat_trace.store_line("DIAG_TRACE end combat 1000 ms")
 		_combat_trace.close()
 		_say("LVDIAG acquire10_ms=%.1f present_ms=%.1f ok=%s" % [ms2, ms3, str(got2.get("ok"))])
+		# The level-up prefilter never drops a card the full rule would teach now.
+		var cat: Object = world.get("original_skills").catalog
+		var native: Variant = cat.get("source523").get("bindings").get("class_ids", {}).get(str(world.get("job_class")))
+		var missed: Array = []
+		var full_ok: int = 0
+		var pre_ok: int = 0
+		var lvl: int = int(world.get("level"))
+		for at_level: int in [lvl, 1, 20, 52, 70, 85]:
+			world.set("level", at_level)
+			for key: String in (cards2.get("state").get("owned", {}) as Dictionary).keys():
+				var cid: int = int(key)
+				var full: bool = not (cards2.call("_learn_into", cat.export_state(), cards2.get("state"), [cid]) as Array).is_empty()
+				var pre: bool = native == null or (bool(cards2.call("may_learn_at", cid, int(native), at_level)) and not bool(cards2.call("_spell_skills_learned", cid, cat, cat.export_state())))
+				if full: full_ok += 1
+				if pre: pre_ok += 1
+				if full and not pre: missed.append("%d@%d" % [cid, at_level])
+		world.set("level", lvl)
+		_say("LVDIAG prefilter full=%d pre=%d missed=%d %s" % [full_ok, pre_ok, missed.size(), str(missed.slice(0, 10))])
 		_lv_stage = 2; _lv_at = now
 		return
 	if _lv_stage == 2 and now - _lv_at > 3000:
