@@ -669,11 +669,12 @@ func _levelup_step(world: Node, now: int) -> void:
 			var before: int = int(world.get("level"))
 			world.set("experience", int(world.get("exp_need")))
 			var pending_before: int = (world.get("original_skills").catalog.learned as Dictionary).size()
-			if i == 1 and OS.get_environment("DIAG_LV_NOTRACE") != "1": Engine.set_meta(&"diag_trace", _combat_trace)
+			var traced_i: int = 0 if OS.get_environment("DIAG_LV_NOTRACE") == "1" else 1
+			if i == traced_i: Engine.set_meta(&"diag_trace", _combat_trace)
 			var t: int = Time.get_ticks_usec()
 			world.call("_check_level_up")
 			var ms: float = (Time.get_ticks_usec() - t) / 1000.0
-			if i == 1: Engine.remove_meta(&"diag_trace")
+			if i == traced_i: Engine.remove_meta(&"diag_trace")
 			_say("LVDIAG levelup %d -> %d ms=%.1f learned %d -> %d" % [before, int(world.get("level")), ms, pending_before, (world.get("original_skills").catalog.learned as Dictionary).size()])
 		var cards2: Object = world.get("skill_cards523")
 		var ten: Array = _lv_ids.slice(230, 240)

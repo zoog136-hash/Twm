@@ -251,6 +251,8 @@ jobs:
             echo "----- untraced"
             DIAG_MODE=levelup DIAG_NOBG=1 DIAG_LV_NOTRACE=1 timeout 1500 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_lv2.txt 2>&1
             grep -a 'LVDIAG' /mnt/w/play_lv2.txt | cut -c1-300 | head -12
+            echo "----- cold first level-up after load (traced)"
+            python3 "$GITHUB_WORKSPACE/.github/diag/fn_report.py" /mnt/w/fn_combat.txt | head -70
             exit 0
           fi
           if [ "${{ inputs.only }}" = "cards" ] || [ "${{ inputs.only }}" = "cookedcards" ]; then
