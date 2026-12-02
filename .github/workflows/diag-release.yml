@@ -235,6 +235,14 @@ jobs:
             grep -a -n 'SCRIPT ERROR' -A2 /mnt/w/play_audit.txt | head -12
             exit 0
           fi
+          if [ "${{ inputs.only }}" = "maprun" ]; then
+            for sp in 1.5 2.5; do
+              DIAG_MODE=maprun DIAG_RUN_SPEED=$sp timeout 1500 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_mr.txt 2>&1
+              grep -a 'MAPRUN' /mnt/w/play_mr.txt | cut -c1-700 | head -10
+              grep -a -n 'SCRIPT ERROR' -A3 /mnt/w/play_mr.txt | head -12
+            done
+            exit 0
+          fi
           if [ "${{ inputs.only }}" = "levelup" ]; then
             DIAG_MODE=levelup DIAG_NOBG=1 timeout 1500 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_lv.txt 2>&1
             grep -a 'LVDIAG\|combat trace' /mnt/w/play_lv.txt | cut -c1-400 | head -40

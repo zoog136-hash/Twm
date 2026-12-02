@@ -696,6 +696,50 @@ func _levelup_step(world: Node, now: int) -> void:
 		_combat_done = true
 		_say("combat trace done (levelup)")
 
+## DIAG_MODE=maprun: walk at DIAG_RUN_SPEED (x move_speed) for 30 s,
+## turning every 4 s, and count frames whose screen has a block still waiting
+## (blank ground) plus how long each wait lasted.
+var _mr_stage: int = 0
+var _mr_at: int = 0
+var _mr_frames: int = 0
+var _mr_blank: int = 0
+var _mr_wait_started: int = -1
+var _mr_waits: Array = []
+var _mr_dir: int = 0
+func _maprun_step(world: Node, now: int) -> void:
+	if _combat_done: return
+	var player: Node = world.get("player")
+	var renderer: Variant = world.get("field_renderer")
+	if _mr_stage == 0:
+		var speed: float = float(OS.get_environment("DIAG_RUN_SPEED")) if OS.get_environment("DIAG_RUN_SPEED") != "" else 2.0
+		player.set("move_speed", float(player.get("move_speed")) * speed)
+		_say("MAPRUN start speed=%.0f renderer=%s" % [float(player.get("move_speed")), str(renderer.get_script().resource_path) if renderer != null else "-"])
+		_mr_stage = 1; _mr_at = now
+		return
+	if _mr_stage == 1:
+		var dirs: Array = [Vector2(1, 0.4), Vector2(0.3, 1), Vector2(-1, 0.2), Vector2(-0.2, -1)]
+		var index: int = int((now - _mr_at) / 4000) % dirs.size()
+		player.set("touch_vector", (dirs[index] as Vector2).normalized())
+		_mr_frames += 1
+		var waiting: bool = false
+		if renderer != null and renderer.get("_pending_blocks") is Array:
+			var screen: Rect2 = renderer.call("_view_rect")
+			for cell: Vector2i in renderer.get("_pending_blocks"):
+				if Rect2(Vector2(cell * 512), Vector2(512, 512)).intersects(screen): waiting = true; break
+		if waiting:
+			_mr_blank += 1
+			if _mr_wait_started < 0: _mr_wait_started = now
+		elif _mr_wait_started >= 0:
+			_mr_waits.append(now - _mr_wait_started); _mr_wait_started = -1
+		if now - _mr_at >= 30000:
+			player.set("touch_vector", Vector2.ZERO)
+			_mr_waits.sort()
+			var total: int = 0
+			for w: int in _mr_waits: total += w
+			_say("MAPRUN frames=%d blank_frames=%d waits=%d wait_total_ms=%d wait_max_ms=%d wait_p50_ms=%d moved_to=%s metrics=%s" % [_mr_frames, _mr_blank, _mr_waits.size(), total, _mr_waits[-1] if not _mr_waits.is_empty() else 0, _mr_waits[_mr_waits.size() / 2] if not _mr_waits.is_empty() else 0, str(player.global_position), JSON.stringify(renderer.call("frame_metrics")).left(300) if renderer != null else "-"])
+			_combat_done = true
+			_say("combat trace done (maprun)")
+
 func _gacha_step(world: Node, now: int) -> void:
 	if _combat_done: return
 	var hud: Variant = world.get("hud")
@@ -1182,10 +1226,12 @@ func _process(_delta: float) -> void:
 			_cards_step(scene, now)
 		elif entered and OS.get_environment("DIAG_MODE") == "levelup" and now - _sweep_started > 8000:
 			_levelup_step(scene, now)
-		elif entered and OS.get_environment("DIAG_SKIP_WINDOWS") != "1" and not OS.get_environment("DIAG_MODE") in ["combat", "skills", "bossvis", "gacha", "cards", "levelup"] and not get_tree().paused and now - _sweep_started > 15000 and _win_index < WINDOWS.size() and now - _win_last > 2500:
+		elif entered and OS.get_environment("DIAG_MODE") == "maprun" and now - _sweep_started > 8000:
+			_maprun_step(scene, now)
+		elif entered and OS.get_environment("DIAG_SKIP_WINDOWS") != "1" and not OS.get_environment("DIAG_MODE") in ["combat", "skills", "bossvis", "gacha", "cards", "levelup", "maprun"] and not get_tree().paused and now - _sweep_started > 15000 and _win_index < WINDOWS.size() and now - _win_last > 2500:
 			_win_last = now
 			_window_step(scene)
-		if now - world_at >= int(PLAY_SECONDS * 1000.0) and OS.get_environment("DIAG_MODE") != "pixels" and not (OS.get_environment("DIAG_MODE") in ["skills", "bossvis", "gacha", "cards", "levelup"] and not _combat_done):
+		if now - world_at >= int(PLAY_SECONDS * 1000.0) and OS.get_environment("DIAG_MODE") != "pixels" and not (OS.get_environment("DIAG_MODE") in ["skills", "bossvis", "gacha", "cards", "levelup", "maprun"] and not _combat_done):
 			_say("DIAG_DONE survived %.0fs in world" % PLAY_SECONDS)
 			get_tree().quit(0)
 	if now - started > int(OS.get_environment("DIAG_TIMEOUT_S") if not OS.get_environment("DIAG_TIMEOUT_S").is_empty() else "2400") * 1000:
