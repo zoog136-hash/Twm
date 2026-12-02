@@ -235,6 +235,17 @@ jobs:
             grep -a -n 'SCRIPT ERROR' -A2 /mnt/w/play_audit.txt | head -12
             exit 0
           fi
+          if [ "${{ inputs.only }}" = "indexes" ]; then
+            for run in first second; do
+              echo "----- boot $run"
+              DIAG_MODE=indexes DIAG_NOBG=1 timeout 1500 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_ix.txt 2>&1
+              grep -a 'IDXDIAG' /mnt/w/play_ix.txt | cut -c1-600 | head -12
+              grep -a 'static_indexes' /mnt/w/play_ix.txt | head -3 | cut -c1-200
+              find / -name boot_progress.log -path '*twilight*' 2>/dev/null | head -1 | xargs -r grep -a 'static_indexes\|skill_card523_index\|trade523_market_index' | tail -6 | cut -c1-220
+              grep -a -n 'SCRIPT ERROR' -A3 /mnt/w/play_ix.txt | head -12
+            done
+            exit 0
+          fi
           if [ "${{ inputs.only }}" = "maprun" ]; then
             for sp in 1.5 2.5; do
               DIAG_MODE=maprun DIAG_RUN_SPEED=$sp timeout 1500 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_mr.txt 2>&1

@@ -739,6 +739,48 @@ var _mr_blank: int = 0
 var _mr_wait_started: int = -1
 var _mr_waits: Array = []
 var _mr_dir: int = 0
+## DIAG_MODE=indexes: the static indexes built at Loading answer like the
+## lazy lookups (skill per card, whole-market search), and their timings.
+func _indexes_step(world: Node, now: int) -> void:
+	if _combat_done: return
+	_combat_done = true
+	var Market = load("res://scripts/exchange/trade523_market.gd")
+	var cards: Object = world.get("skill_cards523")
+	_say("IDXDIAG ready skill=%s market=%s loading_done=%s" % [str(cards.call("index_ready")), str(Market.index_ready()), str(world.get("_boot_static_indexes_done"))])
+	# Skill: index vs lazy.
+	var index: Dictionary = cards.get("_index")
+	var diff: Array = []
+	var t0: int = Time.get_ticks_usec()
+	for cid: int in index:
+		var lazy: String = str(cards.call("_resolve_skill_key", cid))
+		if lazy != str(index[cid].get("skill", "")): diff.append("%d:%s/%s" % [cid, str(index[cid].get("skill", "")), lazy])
+	var lazy_ms: float = (Time.get_ticks_usec() - t0) / 1000.0
+	var with_skill: int = 0
+	for cid: int in index: if str(index[cid].get("skill", "")) != "": with_skill += 1
+	_say("IDXDIAG skill cards=%d with_skill=%d diff=%d lazy_all_ms=%.1f %s" % [index.size(), with_skill, diff.size(), lazy_ms, str(diff.slice(0, 8))])
+	# Skill: cold build and bake read timings.
+	cards.set("_index_ready", false); cards.set("_index_key", "")
+	t0 = Time.get_ticks_usec()
+	while not bool(cards.call("prepare_index_step", 1000000000)): pass
+	_say("IDXDIAG skill bake_read_ms=%.1f" % ((Time.get_ticks_usec() - t0) / 1000.0))
+	# Market: indexed vs lazy whole search and a name search.
+	var m1 = Market.new(); m1.configure(world)
+	t0 = Time.get_ticks_usec(); var a: Array = m1.search(0, ""); var idx_ms: float = (Time.get_ticks_usec() - t0) / 1000.0
+	t0 = Time.get_ticks_usec(); var a2: Array = m1.search(0, "검"); var idx2_ms: float = (Time.get_ticks_usec() - t0) / 1000.0
+	var saved: Dictionary = Market._index
+	Market._index_ready = false
+	var m2 = Market.new(); m2.configure(world)
+	t0 = Time.get_ticks_usec(); var b: Array = m2.search(0, ""); var lazy_m_ms: float = (Time.get_ticks_usec() - t0) / 1000.0
+	var b2: Array = m2.search(0, "검")
+	Market._index_ready = true
+	_say("IDXDIAG market items=%d indexed_ms=%.1f name_ms=%.1f lazy_ms=%.1f same_all=%s same_name=%s rows=%d/%d name_rows=%d/%d" % [saved.size(), idx_ms, idx2_ms, lazy_m_ms, str(JSON.stringify(a) == JSON.stringify(b)), str(JSON.stringify(a2) == JSON.stringify(b2)), a.size(), b.size(), a2.size(), b2.size()])
+	# Market: cold build timing.
+	Market._index_ready = false; Market._index_key = ""
+	t0 = Time.get_ticks_usec()
+	while not bool(Market.prepare_index_step(world, 1000000000)): pass
+	_say("IDXDIAG market bake_read_ms=%.1f" % ((Time.get_ticks_usec() - t0) / 1000.0))
+	_say("combat trace done (indexes)")
+
 func _maprun_step(world: Node, now: int) -> void:
 	if _combat_done: return
 	var player: Node = world.get("player")
@@ -1259,12 +1301,14 @@ func _process(_delta: float) -> void:
 			_cards_step(scene, now)
 		elif entered and OS.get_environment("DIAG_MODE") == "levelup" and now - _sweep_started > 8000:
 			_levelup_step(scene, now)
+		elif entered and OS.get_environment("DIAG_MODE") == "indexes" and now - _sweep_started > 8000:
+			_indexes_step(scene, now)
 		elif entered and OS.get_environment("DIAG_MODE") == "maprun" and now - _sweep_started > 8000:
 			_maprun_step(scene, now)
-		elif entered and OS.get_environment("DIAG_SKIP_WINDOWS") != "1" and not OS.get_environment("DIAG_MODE") in ["combat", "skills", "bossvis", "gacha", "cards", "levelup", "maprun"] and not get_tree().paused and now - _sweep_started > 15000 and _win_index < WINDOWS.size() and now - _win_last > 2500:
+		elif entered and OS.get_environment("DIAG_SKIP_WINDOWS") != "1" and not OS.get_environment("DIAG_MODE") in ["combat", "skills", "bossvis", "gacha", "cards", "levelup", "maprun", "indexes"] and not get_tree().paused and now - _sweep_started > 15000 and _win_index < WINDOWS.size() and now - _win_last > 2500:
 			_win_last = now
 			_window_step(scene)
-		if now - world_at >= int(PLAY_SECONDS * 1000.0) and OS.get_environment("DIAG_MODE") != "pixels" and not (OS.get_environment("DIAG_MODE") in ["skills", "bossvis", "gacha", "cards", "levelup", "maprun"] and not _combat_done):
+		if now - world_at >= int(PLAY_SECONDS * 1000.0) and OS.get_environment("DIAG_MODE") != "pixels" and not (OS.get_environment("DIAG_MODE") in ["skills", "bossvis", "gacha", "cards", "levelup", "maprun", "indexes"] and not _combat_done):
 			_say("DIAG_DONE survived %.0fs in world" % PLAY_SECONDS)
 			get_tree().quit(0)
 	if now - started > int(OS.get_environment("DIAG_TIMEOUT_S") if not OS.get_environment("DIAG_TIMEOUT_S").is_empty() else "2400") * 1000:
