@@ -709,6 +709,20 @@ func _levelup_step(world: Node, now: int) -> void:
 				if full and not pre: missed.append("%d@%d" % [cid, at_level])
 		world.set("level", lvl)
 		_say("LVDIAG prefilter full=%d pre=%d missed=%d %s" % [full_ok, pre_ok, missed.size(), str(missed.slice(0, 10))])
+		# Per-card book lookup equals the whole drawer index.
+		var tb: int = Time.get_ticks_usec()
+		var per: Dictionary = {}
+		for cid: int in _lv_ids: per[cid] = int(cards2.call("_book_item_for", cid))
+		var per_ms: float = (Time.get_ticks_usec() - tb) / 1000.0
+		tb = Time.get_ticks_usec()
+		var whole: Dictionary = cards2.call("_book_items")
+		var whole_ms: float = (Time.get_ticks_usec() - tb) / 1000.0
+		var diff: Array = []
+		for cid: int in _lv_ids:
+			if int(whole.get(cid, 0)) != per[cid]: diff.append("%d:%d/%d" % [cid, per[cid], int(whole.get(cid, 0))])
+		var with_book: int = 0
+		for cid: int in per: if per[cid] > 0: with_book += 1
+		_say("LVDIAG books per_card_ms=%.1f whole_ms=%.1f cards=%d with_book=%d diff=%d %s" % [per_ms, whole_ms, _lv_ids.size(), with_book, diff.size(), str(diff.slice(0, 10))])
 		_lv_stage = 2; _lv_at = now
 		return
 	if _lv_stage == 2 and now - _lv_at > 3000:
