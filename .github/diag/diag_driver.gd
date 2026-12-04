@@ -1422,6 +1422,27 @@ func _use_trace(world: Node) -> void:
 	Engine.remove_meta(&"diag_trace")
 	buff_trace.close()
 	_say("USEDIAG buff uses (of %d) [name, used, call us, next frame us]=%s" % [buff_names.size(), str(buff_spans)])
+	# Untraced buff uses with the game's own stage details (no tracer overhead).
+	var hitch_b: Script = load("res://scripts/boot/frame_hitch_log.gd")
+	for round_b: int in 2:
+		for item_name: String in buff_names.slice(0, 4):
+			(world.get("item_use_cooldowns") as Dictionary).clear()
+			var before_b: Dictionary = (hitch_b.get("_details") as Dictionary).duplicate(true)
+			var c0: int = Time.get_ticks_usec()
+			world.call("_use_quick_item", item_name)
+			var spent_us: int = Time.get_ticks_usec() - c0
+			var after_b: Dictionary = hitch_b.get("_details") as Dictionary
+			var parts_b: Array = []
+			for key: Variant in after_b:
+				var was_b: int = int((before_b.get(key, [0, 0, 0]) as Array)[0])
+				var d: int = int((after_b[key] as Array)[0]) - was_b
+				if d > 200: parts_b.append([str(key), d])
+			parts_b.sort_custom(func(a: Array, b: Array) -> bool: return int(a[1]) > int(b[1]))
+			_say("USEDIAG buffstage %d %s call_us=%d details=%s" % [round_b, item_name.left(16), spent_us, str(parts_b.slice(0, 16))])
+			await get_tree().process_frame
+			while bool(world.call("background_save_pending")):
+				await get_tree().process_frame
+				world.call("_finish_background_save", false)
 	var parts: Dictionary = {
 		"hud_potion_name": func() -> void: world.call("hud_potion_name"),
 		"refresh_inventory_hud": func() -> void: world.call("_refresh_inventory_hud"),
