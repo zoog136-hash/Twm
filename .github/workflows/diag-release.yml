@@ -334,7 +334,7 @@ jobs:
           if [ "${{ inputs.only }}" = "bigbag" ]; then
             DIAG_MODE=bag DIAG_BIGBAG=1 timeout 1500 ./twilight.x86_64 --headless -- --source523-pack=/mnt/w/x/source523 > /mnt/w/play_bigbag.txt 2>&1
             grep -a 'bigbag\|DIAG_WIN' /mnt/w/play_bigbag.txt | head -60 | cut -c1-900
-            grep -a 'BAKELIST\|DIAG t=.*entered game\|world scene ready' /mnt/w/play_bigbag.txt | head -5 | cut -c1-6000
+            grep -a 'BAKEITEM\|DIAG t=.*entered game' /mnt/w/play_bigbag.txt | head -400
             python3 "$GITHUB_WORKSPACE/.github/diag/fn_report.py" /mnt/w/fn_hud.txt 2>/dev/null | head -90 || true
             python3 "$GITHUB_WORKSPACE/.github/diag/fn_report.py" /mnt/w/fn_bag.txt > /mnt/w/fn_bigbag_report.txt || true
             grep -a -A24 "=== win1_inventory\|=== win2_equipment_collections\|=== win3_card_collections\|=== win5_map\|=== win7_status_board\|=== win9_crafting\|=== win11_titles\|=== win12_guardians" /mnt/w/fn_bigbag_report.txt | head -220 || true

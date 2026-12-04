@@ -992,7 +992,7 @@ func _window_step(world: Node) -> void:
 						var meta: Variant = JSON.parse_string(FileAccess.get_file_as_string("user://current523_bake/" + f))
 						bakes.append("%s:%d:%d" % [f.get_basename(), int((meta as Dictionary).get("bytes", 0)) if meta is Dictionary else -1, FileAccess.get_modified_time("user://current523_bake/" + f)])
 			bakes.sort()
-			_say("BAKELIST %s" % " ".join(bakes))
+			for line: String in bakes: print("BAKEITEM " + line)
 		return
 	_win_name = list[_win_index]
 	_win_index += 1
