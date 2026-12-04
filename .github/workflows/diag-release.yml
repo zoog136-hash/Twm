@@ -325,6 +325,9 @@ jobs:
             python3 "$GITHUB_WORKSPACE/.github/diag/fn_report.py" /mnt/w/fn_buff.txt > /mnt/w/fn_buff_report.txt || true
             grep -a -A26 "=== buff_0\|=== buff_3" /mnt/w/fn_buff_report.txt | head -60
             grep -a -A5 "^--- callers of\|^--- recent chain" /mnt/w/fn_buff_report.txt | head -80
+            echo "----- callers (use path)"
+            FN_WATCH="tutorial523.gd:item,current523_native_stack.gd:_proof_entry_readonly,world.gd:_find_catalog_item_record,patch523_rules.gd:has_any_equipment_runtime,patch523_rules.gd:_source_ids_match,patch523_enhancement.gd:prepare,lineage_inventory_ui.gd:_owned_slot_amount,option_awakening_service.gd:owned,item_possession523.gd:_class_has_lands,current523_native_fields.gd:field_view,current523_native_fields.gd:_template,consumable_rules.gd:normalize_name,world.gd:_equipment_slot_base,catalog_item_lookup.gd:first_by_name" python3 "$GITHUB_WORKSPACE/.github/diag/fn_report.py" /mnt/w/fn_buff.txt | grep -a -A3 "^--- callers of" | head -80
+            FN_WATCH="tutorial523.gd:item,current523_native_stack.gd:_proof_entry_readonly,current523_native_fields.gd:_template,save_provenance_trim.gd:record,owned_snapshot.gd:freeze" python3 "$GITHUB_WORKSPACE/.github/diag/fn_report.py" /mnt/w/fn_use.txt | grep -a -A3 "^--- callers of" | head -40
             grep -a -n 'SCRIPT ERROR' -A2 /mnt/w/play_use.txt | head -12
             exit 0
           fi
