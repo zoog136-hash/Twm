@@ -1507,6 +1507,11 @@ func _use_trace(world: Node) -> void:
 			h0 = Time.get_ticks_usec(); var copied: Dictionary = insts.duplicate(true); var dup_us: int = Time.get_ticks_usec() - h0
 			h0 = Time.get_ticks_usec(); var shallow: Dictionary = insts.duplicate(false); var shallow_us: int = Time.get_ticks_usec() - h0
 			h0 = Time.get_ticks_usec(); var bytes: PackedByteArray = var_to_bytes(insts); var bytes_us: int = Time.get_ticks_usec() - h0
+			var trimmed_bag: Dictionary = load("res://scripts/loot/save_provenance_trim.gd").call("for_file", {"item_instances": insts}).item_instances
+			h0 = Time.get_ticks_usec(); var bag_json: String = JSON.stringify(trimmed_bag, "", true, true); var json_us: int = Time.get_ticks_usec() - h0
+			h0 = Time.get_ticks_usec(); var bag_sha: String = bag_json.sha256_text(); var sha_us: int = Time.get_ticks_usec() - h0
+			var save_bytes: int = FileAccess.open(str(world.call("save_path")), FileAccess.READ).get_length()
+			_say("USEDIAG savejson bag_json_bytes=%d stringify_us=%d sha_us=%d save_file_bytes=%d %s" % [bag_json.length(), json_us, sha_us, save_bytes, bag_sha.left(4)])
 			_say("USEDIAG bagcost entries=%d hash_each_us=%d deep_copy_us=%d shallow_us=%d var_to_bytes_us=%d bytes=%d %d %d" % [insts.size(), hash_us, dup_us, shallow_us, bytes_us, bytes.size(), copied.size(), shallow.size()])
 		await get_tree().process_frame
 	var tx: Array = []
