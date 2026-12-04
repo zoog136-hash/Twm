@@ -984,6 +984,15 @@ func _window_step(world: Node) -> void:
 			(Engine.get_meta(&"diag_trace") as FileAccess).close()
 			Engine.remove_meta(&"diag_trace")
 			_say("bag trace done")
+			var bakes: Array = []
+			var dir := DirAccess.open("user://current523_bake")
+			if dir != null:
+				for f: String in dir.get_files():
+					if f.ends_with(".json"):
+						var meta: Variant = JSON.parse_string(FileAccess.get_file_as_string("user://current523_bake/" + f))
+						bakes.append("%s:%d:%d" % [f.get_basename(), int((meta as Dictionary).get("bytes", 0)) if meta is Dictionary else -1, FileAccess.get_modified_time("user://current523_bake/" + f)])
+			bakes.sort()
+			_say("BAKELIST %s" % " ".join(bakes))
 		return
 	_win_name = list[_win_index]
 	_win_index += 1
