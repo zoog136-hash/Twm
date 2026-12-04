@@ -1484,6 +1484,16 @@ func _use_trace(world: Node) -> void:
 			await get_tree().process_frame
 			world.call("_finish_background_save", false)
 		_say("USEDIAG bgsave %d result=%s main_us=%d worker_wait_us=%d stages=%s" % [round, str(saved), main_us, Time.get_ticks_usec() - w0, str(stages)])
+		if round == 3:
+			var insts: Dictionary = world.get("item_instances")
+			var h0: int = Time.get_ticks_usec()
+			var hsum: int = 0
+			for e: Variant in insts.values(): hsum ^= (e as Dictionary).hash()
+			var hash_us: int = Time.get_ticks_usec() - h0
+			h0 = Time.get_ticks_usec(); var copied: Dictionary = insts.duplicate(true); var dup_us: int = Time.get_ticks_usec() - h0
+			h0 = Time.get_ticks_usec(); var shallow: Dictionary = insts.duplicate(false); var shallow_us: int = Time.get_ticks_usec() - h0
+			h0 = Time.get_ticks_usec(); var bytes: PackedByteArray = var_to_bytes(insts); var bytes_us: int = Time.get_ticks_usec() - h0
+			_say("USEDIAG bagcost entries=%d hash_each_us=%d deep_copy_us=%d shallow_us=%d var_to_bytes_us=%d bytes=%d %d %d" % [insts.size(), hash_us, dup_us, shallow_us, bytes_us, bytes.size(), copied.size(), shallow.size()])
 		await get_tree().process_frame
 	var tx: Array = []
 	for round: int in 3:
