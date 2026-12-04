@@ -364,6 +364,12 @@ func _grant_big_bag(world: Node) -> void:
 			continue
 		if supply.call("commit", world, batch, {"kind": "twilight_debug_catalog", "initial_level_origin": "twilight_debug_default_zero"}): ok += batch.size()
 	_say("bigbag granted %d of %d picked in %d ms, inventory=%d instances=%d" % [ok, picked.size(), Time.get_ticks_msec() - t0, (world.get("inventory") as Dictionary).size(), (world.get("item_instances") as Dictionary).size() if world.get("item_instances") is Dictionary else -1])
+	# A save locks the bag records as in play (records saved or loaded).
+	var saved_first: Variant = world.call("_save_game", true)
+	while bool(world.call("background_save_pending")):
+		await get_tree().process_frame
+		world.call("_finish_background_save", false)
+	_say("bigbag saved before HUD timing result=%s" % str(saved_first))
 	for name: String in ["_update_hud", "_refresh_combat_hud", "_try_publish_skill_material_hud", "_publish_timed_buff_hud"]:
 		if not world.has_method(name): continue
 		var spans: Array = []
