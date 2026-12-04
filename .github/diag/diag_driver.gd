@@ -398,6 +398,20 @@ func _grant_big_bag(world: Node) -> void:
 			(steps[hud_step] as Callable).call()
 			spans2.append(Time.get_ticks_usec() - t2)
 		_say("bigbag step %s usec=%s" % [hud_step, str(spans2)])
+	# Per-stat cost of the character sheet, each in its own memo scope.
+	var stat_fns: Array = ["_effective_attribute:STR","_skill_cooldown_factor","_inventory_total_weight","_carrying_capacity","_inventory_encumbrance_multiplier","_melee_damage_stat","_melee_accuracy_stat","_ranged_damage_stat","_ranged_accuracy_stat","_magic_damage_stat","_magic_accuracy_stat","_player_critical_rate:melee","_player_critical_rate:ranged","_player_critical_rate:magic","_critical_resistance_stat","_stun_accuracy_stat","_stun_resistance_stat","_silence_accuracy_stat","_hold_accuracy_stat","_fear_accuracy_stat","_poison_accuracy_stat","_bleed_accuracy_stat","_effective_ac","_effective_dg","_effective_er","_effective_mr","_damage_reduction_stat","_effective_attack_speed_bonus_percent","_effective_move_speed_multiplier","_normal_attack_interval","_current_weapon_type","_current_attack_range_cells","_passive_skill_names","_effective_attack","_effective_defense","_effective_max_hp","_effective_max_mp","_equipped_items_snapshot","_all_equipped_records"]
+	var stat_costs: Array = []
+	for spec: String in stat_fns:
+		var parts: PackedStringArray = spec.split(":")
+		if not world.has_method(parts[0]): continue
+		world.call("_stat_memo_begin")
+		var t3: int = Time.get_ticks_usec()
+		if parts.size() > 1: world.call(parts[0], parts[1])
+		else: world.call(parts[0])
+		stat_costs.append([spec, Time.get_ticks_usec() - t3])
+		world.call("_stat_memo_end")
+	stat_costs.sort_custom(func(a: Array, b: Array) -> bool: return int(a[1]) > int(b[1]))
+	_say("bigbag statcost %s" % str(stat_costs.slice(0, 24)))
 	var hud_trace := FileAccess.open("/mnt/w/fn_hud.txt", FileAccess.WRITE)
 	Engine.set_meta(&"diag_trace", hud_trace)
 	world.call("_stat_memo_begin")
