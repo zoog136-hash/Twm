@@ -14,7 +14,9 @@ on:
       shards: {description: 'parallel shards = cooked parts (each part <= 1.9 GB)', required: true, default: '8'}
       limit: {description: 'actors per shard (0 = all; >0 publishes a -trial release)', required: true, default: '0'}
       lossless: {description: 'RGBA8 everywhere instead of ETC2 opaque pages', required: true, default: 'false'}
-      kinds: {description: 'npc,class,transform,effect', required: true, default: 'npc,class,transform,effect'}
+      kinds: {description: 'npc,class,transform,effect (town: town NPC bodies)', required: true, default: 'npc,class,transform,effect'}
+      actors: {description: 'add-on only: comma-separated body sprites (empty = full pack)', required: false, default: ''}
+      release_suffix: {description: 'add-on only: release tag suffix, e.g. r6-addon1 (required with actors)', required: false, default: ''}
   push:
     branches: [cook-actors]
     paths: ['.github/cook-request.json', '.github/workflows/cook-actors.yml']
@@ -34,6 +36,7 @@ jobs:
       limit: ${{ steps.p.outputs.limit }}
       lossless: ${{ steps.p.outputs.lossless }}
       kinds: ${{ steps.p.outputs.kinds }}
+      actors: ${{ steps.p.outputs.actors }}
       cooked_id: ${{ steps.p.outputs.cooked_id }}
       tag: ${{ steps.p.outputs.tag }}
     steps:
@@ -48,22 +51,32 @@ jobs:
           IN_LIMIT: ${{ inputs.limit }}
           IN_LOSSLESS: ${{ inputs.lossless }}
           IN_KINDS: ${{ inputs.kinds }}
+          IN_ACTORS: ${{ inputs.actors }}
+          IN_SUFFIX: ${{ inputs.release_suffix }}
         run: |
           set -euo pipefail
           if [ "$EVENT" = "workflow_dispatch" ]; then
-            source_tag="$IN_SOURCE"; ref="$IN_REF"; shards="$IN_SHARDS"; limit="$IN_LIMIT"; lossless="$IN_LOSSLESS"; kinds="$IN_KINDS"
+            source_tag="$IN_SOURCE"; ref="$IN_REF"; shards="$IN_SHARDS"; limit="$IN_LIMIT"; lossless="$IN_LOSSLESS"; kinds="$IN_KINDS"; actors="$IN_ACTORS"; suffix="$IN_SUFFIX"
           else
             r=.github/cook-request.json
             source_tag=$(jq -r .source_tag $r); ref=$(jq -r .code_ref $r); shards=$(jq -r .shards $r); limit=$(jq -r .limit $r); lossless=$(jq -r .lossless $r); kinds=$(jq -r '.kinds // "npc,class,transform,effect"' $r)
+            actors=$(jq -r '.actors // ""' $r); suffix=$(jq -r '.release_suffix // ""' $r)
           fi
           code_sha=$(git ls-remote https://github.com/zoog136-hash/- "$ref" | head -1 | cut -f1)
           [ -n "$code_sha" ] || code_sha="$ref"
+          # An add-on (actors given) is its own release next to the pinned
+          # pack: it never takes, and so never deletes, a full pack's tag.
+          [[ "$actors" =~ ^[0-9]+(,[0-9]+)*$ || -z "$actors" ]] || { echo "actors: comma-separated sprite ids"; exit 1; }
+          [[ "$suffix" =~ ^[a-z0-9][a-z0-9-]*$ || -z "$suffix" ]] || { echo "release_suffix: lower-case letters, digits, -"; exit 1; }
+          if [ -n "$actors" ] && [ -z "$suffix" ]; then echo "an add-on (actors) needs release_suffix"; exit 1; fi
           cooked_id=$(printf '%s|%s|%s|%s|%s|%s' "$source_tag" "$code_sha" "$shards" "$limit" "$lossless" "$kinds" | sha256sum | cut -d' ' -f1)
+          [ -z "$actors" ] || cooked_id=$(printf '%s|%s|%s' "$cooked_id" "$actors" "$suffix" | sha256sum | cut -d' ' -f1)
           tag="cooked-${source_tag#pack-}-v2"
           [ "$limit" = "0" ] || tag="$tag-trial"
           [ "$lossless" = "false" ] && tag="$tag-block"
+          [ -z "$actors" ] || tag="cooked-${source_tag#pack-}-v2-$suffix"
           matrix=$(python3 -c "import json;print(json.dumps(list(range($shards))))")
-          { echo "source_tag=$source_tag"; echo "code_sha=$code_sha"; echo "shards=$shards"; echo "limit=$limit"; echo "lossless=$lossless"; echo "kinds=$kinds"
+          { echo "source_tag=$source_tag"; echo "code_sha=$code_sha"; echo "shards=$shards"; echo "limit=$limit"; echo "lossless=$lossless"; echo "kinds=$kinds"; echo "actors=$actors"
             echo "cooked_id=$cooked_id"; echo "tag=$tag"; echo "matrix=$matrix"; } >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
   cook:
@@ -122,13 +135,14 @@ jobs:
           done < names.txt
           du -sh x/source523/* ; df -h /mnt
       - name: Cook shard ${{ matrix.shard }}
+        env: {ACTORS: '${{ needs.setup.outputs.actors }}'}
         run: |
           set -euo pipefail
           extra=""
           [ "${{ needs.setup.outputs.lossless }}" = "false" ] && extra="--block"
           /usr/bin/time -v "$G" --headless --path "$RUNNER_TEMP/cook-project" --script res://tools/cook/cook_actors.gd -- \
             --pack=/mnt/w/x/source523 --out=/mnt/w/out --shard=${{ matrix.shard }} --shards=${{ needs.setup.outputs.shards }} \
-            --limit=${{ needs.setup.outputs.limit }} --kinds=${{ needs.setup.outputs.kinds }} $extra 2>&1 | grep -v '^BOOT_PROGRESS' | tee /mnt/w/cook.txt | tail -200
+            --limit=${{ needs.setup.outputs.limit }} --kinds=${{ needs.setup.outputs.kinds }} $extra ${ACTORS:+--actors=$ACTORS} 2>&1 | grep -v '^BOOT_PROGRESS' | tee /mnt/w/cook.txt | tail -200
           grep -q '^COOK_ACTORS_RESULT ' /mnt/w/cook.txt
           ! grep -q 'SCRIPT ERROR' /mnt/w/cook.txt
           du -sh /mnt/w/out
@@ -193,7 +207,7 @@ jobs:
           for r in reports: examples.update(r.get('failure_examples', {}))
           totals['block_psnr_min'] = psnr_min
           totals['block_max_error'] = max_error
-          manifest = {'tag': tag, 'cooked_id': '${{ needs.setup.outputs.cooked_id }}', 'source_tag': '${{ needs.setup.outputs.source_tag }}',
+          manifest = {'tag': tag, 'actors': '${{ needs.setup.outputs.actors }}', 'cooked_id': '${{ needs.setup.outputs.cooked_id }}', 'source_tag': '${{ needs.setup.outputs.source_tag }}',
                       'code_sha': '${{ needs.setup.outputs.code_sha }}', 'format': reports[0]['format'], 'engine': reports[0]['engine'],
                       'lossless': reports[0].get('lossless'), 'source_pack_id': reports[0].get('source_pack_id'),
                       'bank_manifest_sha256': reports[0].get('bank_manifest_sha256'), 'tables_sha256': reports[0].get('tables_sha256'),
@@ -207,8 +221,11 @@ jobs:
           PY
           cd /mnt/w
           fmt=$(python3 -c "import json;print(json.load(open('m/cooked_manifest.json'))['format'])")
+          # An add-on archive holds only its part index and actor files (the
+          # game's add-on reader accepts no other member); the manifest stays a
+          # separate release asset.
           python3 "$GITHUB_WORKSPACE/code/tools/cook/pack_cooked_part.py" $args --format "$fmt" --cooked-id ${{ needs.setup.outputs.cooked_id }} \
-            --output parts --extra m/cooked_manifest.json > parts.jsonl
+            --output parts $([ -n "${{ needs.setup.outputs.actors }}" ] || echo --extra m/cooked_manifest.json) > parts.jsonl
           cat parts.jsonl
           python3 - <<'PY'
           import json
@@ -223,7 +240,20 @@ jobs:
           for p in parts: print('\t"%s": [%d, %d, "%s"],' % (p['sha256'], p['part'], p['parts'], p['file']))
           print('}')
           print('total bytes', m['part_bytes_total'])
+          if m.get('actors'):
+              # Add-on pins (scripts/boot/cooked_feedback_supplement.gd shape):
+              # the archive and every actor file, by size and SHA-256.
+              import hashlib, zipfile
+              for p in parts:
+                  print('# add-on archive', p['file'], 'bytes', p['bytes'], 'sha256', p['sha256'])
+                  with zipfile.ZipFile('/mnt/w/parts/' + p['file']) as z:
+                      for info in sorted(z.infolist(), key=lambda i: i.filename):
+                          if info.filename.endswith('.twca'):
+                              print('\t"%s": [%d, "%s"],' % (info.filename.rsplit('/', 1)[-1], info.file_size, hashlib.sha256(z.read(info)).hexdigest()))
           PY
+          if [ -n "${{ needs.setup.outputs.actors }}" ] && gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "add-on release $tag already exists: choose a new release_suffix (a published add-on may be pinned)"; exit 1
+          fi
           gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 && gh release delete "$tag" -R "$GITHUB_REPOSITORY" -y || true
           gh release create "$tag" -R "$GITHUB_REPOSITORY" --target main --title "변환 액터 팩 $tag" \
             --notes "TWILIGHT 변환(쿡) 액터 팩. 원본 팩 ${{ needs.setup.outputs.source_tag }}(같은 내용의 pack-b2162b06도 호환: 뱅크 매니페스트 SHA 기준)에서 게임 코드 ${{ needs.setup.outputs.code_sha }}의 실제 렌더러로 미리 합성. twilight523-cooked-*.zip 조각을 모두 받아 앱 설정 → '추가 리소스(.zip) 설치·업데이트'에서 한꺼번에 선택하세요. 각 조각 SHA-256은 게임 코드(cooked_actor_pins.gd)에 고정되어 설치 때 확인됩니다. cooked_manifest.json은 기록용(설치에 불필요, 1번 조각에도 포함)."
