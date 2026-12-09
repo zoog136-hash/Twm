@@ -14,12 +14,12 @@ on:
       code_ref: {description: 'zoog136-hash/- branch or SHA with tools/pack', required: true, default: 'main'}
       source_tag: {description: 'original pack release', required: true, default: 'pack-63fb1355'}
       addons: {description: 'add-on assets of source_tag', required: true, default: 'twilight523-addon-ui.zip,twilight523-addon-world-links.zip,twilight523-addon-equipment-smelt.zip'}
-      cooked_tag: {description: 'pinned cooked actor release', required: true, default: 'cooked-63fb1355-v2-r6'}
-      cooked_addon_tags: {description: 'pinned cooked add-on releases (comma separated)', required: false, default: 'cooked-63fb1355-v2-r6-addon1'}
+      cooked_tag: {description: 'pinned cooked actor release', required: true, default: 'cooked-63fb1355-v2-r8'}
+      cooked_addon_tags: {description: 'pinned cooked add-on releases (comma separated, empty = none)', required: false, default: ''}
       feedback_tag: {description: 'pinned combat feedback release', required: true, default: 'cooked-63fb1355-v2-r6-feedback'}
       startup_tag: {description: 'startup seed release (empty = none)', required: false, default: 'startup-523.1187'}
       media_tag: {description: 'original lobby Spine parts + UI128.dat release (empty = none)', required: false, default: 'spine-lobby-ui128-20261112'}
-      used_set: {description: 'used-set JSON path in code_ref (empty = every original member)', required: false, default: ''}
+      used_set: {description: "used-set JSON path in code_ref, 'phone-static' (computed in this run from the pack and the cooked actors with tools/pack/usage_static*), or empty (every original member)", required: false, default: ''}
 permissions:
   contents: write
 concurrency:
@@ -40,15 +40,6 @@ jobs:
           repository: zoog136-hash/-
           ref: ${{ inputs.code_ref }}
           path: code
-          sparse-checkout: |
-            tools/pack
-            tools/equipment
-            scripts/boot
-            scripts/equipment523
-            scripts/resources/cooked_actor_format.gd
-            scripts/characters/lobby_pack_installer.gd
-            data/growth/guardian_media.json
-            data/pack
       - name: Download pinned inputs
         env:
           GH_TOKEN: ${{ github.token }}
@@ -89,6 +80,27 @@ jobs:
           python3 "$GITHUB_WORKSPACE/code/tools/equipment/build_five_systems.py" --source-zip equipment/source.zip --output equipment/rules.json
           python3 "$GITHUB_WORKSPACE/code/tools/equipment/build_five_effects.py" --base-cache equipment/rules.json --source-zip equipment/source.zip --output equipment/effects.json
           rm equipment/source.zip
+      - name: Phone used set (static, tools/pack/usage_static.py)
+        if: ${{ inputs.used_set == 'phone-static' }}
+        run: |
+          set -euo pipefail
+          # The member list the phone can open, derived from the game code at
+          # code_ref, the extracted original pack and the cooked actors of this
+          # run (deterministic; nothing is published but its counts and SHA).
+          cd /mnt/w
+          curl -L --fail --retry 2 -o godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q godot.zip && rm godot.zip && chmod +x Godot_v4.7.2-stable_linux.x86_64
+          mkdir -p z && ln pack/*.zip addon/*.zip z/
+          python3 "$GITHUB_WORKSPACE/code/tools/ci_source523_pack.py" --zips z --output src
+          rm -rf z
+          mkdir -p ck && for c in cooked/*.zip; do unzip -qo "$c" 'source523/cooked/*' -d ck; done
+          df -h /mnt
+          cd "$GITHUB_WORKSPACE/code"
+          /mnt/w/Godot_v4.7.2-stable_linux.x86_64 --headless --path . --editor --import --quit > /dev/null 2>&1 || true
+          XDG_DATA_HOME=/mnt/w/prof /mnt/w/Godot_v4.7.2-stable_linux.x86_64 --headless --path . -s res://tools/pack/usage_static_actors.gd -- --pack=/mnt/w/src --out=/mnt/w/actors.json > /mnt/w/actors.log 2>&1 || { tail -40 /mnt/w/actors.log; exit 1; }
+          python3 tools/pack/usage_static.py --pack /mnt/w/src --actors /mnt/w/actors.json --platform phone --cooked /mnt/w/ck/source523/cooked --out /mnt/w/phone.json --used-set /mnt/w/used_set.json | tail -3
+          python3 -c "import json;d=json.load(open('/mnt/w/used_set.json'));m=d['members'];print('USED_SET', d.get('schema'), len(m) if isinstance(m,list) else m, d.get('member_list_sha256'))"
+          rm -rf /mnt/w/src /mnt/w/ck /mnt/w/prof /mnt/w/Godot_v4.7.2-stable_linux.x86_64 /mnt/w/phone.json /mnt/w/actors.json
       - name: Build
         env: {USED: '${{ inputs.used_set }}'}
         run: |
@@ -100,7 +112,8 @@ jobs:
           for z in cooked/*.zip cooked/*/*.zip; do [ -e "$z" ] && args+=(--cooked-zip "$z"); done
           for z in feedback/*.zip; do args+=(--feedback-zip "$z"); done
           for z in startup/*.zip; do [ -e "$z" ] && args+=(--startup-zip "$z"); done
-          [ -z "$USED" ] || args+=(--used-set "$GITHUB_WORKSPACE/code/$USED")
+          if [ "$USED" = phone-static ]; then args+=(--used-set /mnt/w/used_set.json)
+          elif [ -n "$USED" ]; then args+=(--used-set "$GITHUB_WORKSPACE/code/$USED"); fi
           args+=(--equipment-rules equipment/rules.json --equipment-effects equipment/effects.json)
           if [ -e media/lobby.zip ]; then args+=(--lobby-zip media/lobby.zip --guardian-ui128 media/UI128.dat); fi
           python3 "$GITHUB_WORKSPACE/code/tools/pack/build_game_pack.py" --repo "$GITHUB_WORKSPACE/code" "${args[@]}" --output out > report.json
