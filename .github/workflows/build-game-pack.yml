@@ -1,0 +1,103 @@
+name: Build game pack (one pick install)
+# Merges the published, pinned inputs into one set of game pack parts
+# (zoog136-hash/- tools/pack/build_game_pack.py): original pack parts, the UI /
+# world-links / smelt add-ons, the pinned cooked actor parts, the combat
+# feedback files and the startup seed shards. Every input is checked against
+# the pins in the game code at code_ref; output is deterministic.
+# Published only as a DRAFT release: players get it after the missing-resource
+# gate passes and the game code pins it (cooked MEMBERS_DIGEST, startup pins).
+on:
+  workflow_dispatch:
+    inputs:
+      code_ref: {description: 'zoog136-hash/- branch or SHA with tools/pack', required: true, default: 'main'}
+      source_tag: {description: 'original pack release', required: true, default: 'pack-63fb1355'}
+      addons: {description: 'add-on assets of source_tag', required: true, default: 'twilight523-addon-ui.zip,twilight523-addon-world-links.zip,twilight523-addon-equipment-smelt.zip'}
+      cooked_tag: {description: 'pinned cooked actor release', required: true, default: 'cooked-63fb1355-v2-r6'}
+      cooked_addon_tags: {description: 'pinned cooked add-on releases (comma separated)', required: false, default: 'cooked-63fb1355-v2-r6-addon1'}
+      feedback_tag: {description: 'pinned combat feedback release', required: true, default: 'cooked-63fb1355-v2-r6-feedback'}
+      startup_tag: {description: 'startup seed release (empty = none)', required: false, default: 'startup-523.1187'}
+      used_set: {description: 'used-set JSON path in code_ref (empty = every original member)', required: false, default: ''}
+permissions:
+  contents: write
+concurrency:
+  group: build-game-pack
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - name: Free disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          sudo mkdir -p /mnt/w && sudo chown "$USER" /mnt/w
+          df -h / /mnt
+      - uses: actions/checkout@v4
+        with:
+          repository: zoog136-hash/-
+          ref: ${{ inputs.code_ref }}
+          path: code
+          sparse-checkout: |
+            tools/pack
+            scripts/boot
+            scripts/resources/cooked_actor_format.gd
+            data/pack
+      - name: Download pinned inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ inputs.source_tag }}
+          ADDONS: ${{ inputs.addons }}
+          COOKED: ${{ inputs.cooked_tag }}
+          COOKED_ADDONS: ${{ inputs.cooked_addon_tags }}
+          FEEDBACK: ${{ inputs.feedback_tag }}
+          STARTUP: ${{ inputs.startup_tag }}
+        run: |
+          set -euo pipefail
+          cd /mnt/w; mkdir -p pack addon cooked feedback startup
+          gh release download "$SOURCE" -R "$GITHUB_REPOSITORY" -D pack -p 'twilight523-resources-*.zip'
+          IFS=, read -ra names <<< "$ADDONS"
+          for n in "${names[@]}"; do gh release download "$SOURCE" -R "$GITHUB_REPOSITORY" -D addon -p "$n"; done
+          gh release download "$COOKED" -R "$GITHUB_REPOSITORY" -D cooked -p 'twilight523-cooked-*.zip'
+          IFS=, read -ra extra <<< "$COOKED_ADDONS"
+          for t in "${extra[@]}"; do mkdir -p "cooked/$t"; gh release download "$t" -R "$GITHUB_REPOSITORY" -D "cooked/$t" -p 'twilight523-cooked-*.zip'; done
+          gh release download "$FEEDBACK" -R "$GITHUB_REPOSITORY" -D feedback -p '*.zip'
+          [ -z "$STARTUP" ] || gh release download "$STARTUP" -R "$GITHUB_REPOSITORY" -D startup -p 'twilight523-startup-*.zip'
+          du -sh pack addon cooked feedback startup; df -h /mnt
+      - name: Build
+        env: {USED: '${{ inputs.used_set }}'}
+        run: |
+          set -euo pipefail
+          cd /mnt/w
+          args=()
+          for z in pack/*.zip; do args+=(--pack-zip "$z"); done
+          for z in addon/*.zip; do args+=(--addon-zip "$z"); done
+          for z in cooked/*.zip cooked/*/*.zip; do [ -e "$z" ] && args+=(--cooked-zip "$z"); done
+          for z in feedback/*.zip; do args+=(--feedback-zip "$z"); done
+          for z in startup/*.zip; do [ -e "$z" ] && args+=(--startup-zip "$z"); done
+          [ -z "$USED" ] || args+=(--used-set "$GITHUB_WORKSPACE/code/$USED")
+          python3 "$GITHUB_WORKSPACE/code/tools/pack/build_game_pack.py" --repo "$GITHUB_WORKSPACE/code" "${args[@]}" --output out > report.json
+          rm -rf pack addon cooked feedback startup
+          python3 -c "import json;r=json.load(open('report.json'));print(r['pack_id'],r['bytes']);[print(p) for p in r['parts']];print(json.dumps(r['groups'],indent=1));print(json.dumps(r['pins'],indent=1))"
+      - name: Record part SHA-256
+        run: |
+          set -euo pipefail
+          cd /mnt/w
+          sha256sum out/twilight523-game-*.zip | tee sums.txt
+      - name: Publish draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODE_REF: ${{ inputs.code_ref }}
+        run: |
+          set -euo pipefail
+          cd /mnt/w
+          id=$(python3 -c "import json;print(json.load(open('report.json'))['pack_id'][:8])")
+          n=$(ls out/twilight523-game-*.zip | wc -l)
+          tag="game-$id"
+          code_sha=$(git -C "$GITHUB_WORKSPACE/code" rev-parse HEAD)
+          if ! gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" -R "$GITHUB_REPOSITORY" --target main --draft \
+              --title "게임 팩 $id ($n조각, 검증 전 초안)" \
+              --notes "TWILIGHT 523 게임 팩(팩 ID $id, 게임 코드 $code_sha). 원본 팩 + 추가 리소스 + 변환 액터 + 전투 효과 + 시작 데이터를 한 번에 설치합니다. 누락 게이트 통과와 게임 코드 핀 반영 전에는 배포하지 않습니다."
+          fi
+          gh release upload "$tag" -R "$GITHUB_REPOSITORY" --clobber out/twilight523-game-*.zip out/game_pack_report.json sums.txt
+          echo "published draft $tag"
