@@ -16,7 +16,7 @@ on:
       lossless: {description: 'RGBA8 everywhere instead of ETC2 opaque pages', required: true, default: 'false'}
       kinds: {description: 'npc,class,transform,effect (town: town NPC bodies)', required: true, default: 'npc,class,transform,effect'}
       actors: {description: 'add-on only: comma-separated body sprites (empty = full pack)', required: false, default: ''}
-      release_suffix: {description: 'add-on only: release tag suffix, e.g. r6-addon1 (required with actors)', required: false, default: ''}
+      release_suffix: {description: 'release tag suffix: an add-on (with actors, e.g. r6-addon1) or a full revision (e.g. r8); a suffixed release is never overwritten', required: false, default: ''}
   push:
     branches: [cook-actors]
     paths: ['.github/cook-request.json', '.github/workflows/cook-actors.yml']
@@ -39,6 +39,7 @@ jobs:
       actors: ${{ steps.p.outputs.actors }}
       cooked_id: ${{ steps.p.outputs.cooked_id }}
       tag: ${{ steps.p.outputs.tag }}
+      suffix: ${{ steps.p.outputs.suffix }}
     steps:
       - uses: actions/checkout@v4
         with: {sparse-checkout: .github}
@@ -75,9 +76,15 @@ jobs:
           [ "$limit" = "0" ] || tag="$tag-trial"
           [ "$lossless" = "false" ] && tag="$tag-block"
           [ -z "$actors" ] || tag="cooked-${source_tag#pack-}-v2-$suffix"
+          # A full revision (r6, r7, ... were published by renaming) takes its
+          # suffix directly, so a new cook never replaces a published pack.
+          if [ -z "$actors" ] && [ -n "$suffix" ]; then
+            [ "$limit" = "0" ] || { echo "a full revision needs limit 0"; exit 1; }
+            tag="cooked-${source_tag#pack-}-v2-$suffix"
+          fi
           matrix=$(python3 -c "import json;print(json.dumps(list(range($shards))))")
           { echo "source_tag=$source_tag"; echo "code_sha=$code_sha"; echo "shards=$shards"; echo "limit=$limit"; echo "lossless=$lossless"; echo "kinds=$kinds"; echo "actors=$actors"
-            echo "cooked_id=$cooked_id"; echo "tag=$tag"; echo "matrix=$matrix"; } >> "$GITHUB_OUTPUT"
+            echo "cooked_id=$cooked_id"; echo "tag=$tag"; echo "matrix=$matrix"; echo "suffix=$suffix"; } >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
   cook:
     needs: setup
@@ -251,8 +258,8 @@ jobs:
                           if info.filename.endswith('.twca'):
                               print('\t"%s": [%d, "%s"],' % (info.filename.rsplit('/', 1)[-1], info.file_size, hashlib.sha256(z.read(info)).hexdigest()))
           PY
-          if [ -n "${{ needs.setup.outputs.actors }}" ] && gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "add-on release $tag already exists: choose a new release_suffix (a published add-on may be pinned)"; exit 1
+          if [ -n "${{ needs.setup.outputs.suffix }}" ] && gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "release $tag already exists: choose a new release_suffix (a published pack may be pinned)"; exit 1
           fi
           gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 && gh release delete "$tag" -R "$GITHUB_REPOSITORY" -y || true
           gh release create "$tag" -R "$GITHUB_REPOSITORY" --target main --title "변환 액터 팩 $tag" \
