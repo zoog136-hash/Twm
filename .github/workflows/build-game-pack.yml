@@ -39,7 +39,9 @@ jobs:
           path: code
           sparse-checkout: |
             tools/pack
+            tools/equipment
             scripts/boot
+            scripts/equipment523
             scripts/resources/cooked_actor_format.gd
             data/pack
       - name: Download pinned inputs
@@ -63,6 +65,16 @@ jobs:
           gh release download "$FEEDBACK" -R "$GITHUB_REPOSITORY" -D feedback -p '*.zip'
           [ -z "$STARTUP" ] || gh release download "$STARTUP" -R "$GITHUB_REPOSITORY" -D startup -p 'twilight523-startup-*.zip'
           du -sh pack addon cooked feedback startup; df -h /mnt
+      - name: Build equipment five-systems rules from the original tables
+        run: |
+          set -euo pipefail
+          cd /mnt/w; mkdir -p equipment
+          # tables/source.zip is a member of the original pack parts.
+          for z in pack/*.zip; do unzip -p "$z" source523/tables/source.zip > equipment/source.zip 2>/dev/null && [ -s equipment/source.zip ] && break; done
+          test "$(sha256sum equipment/source.zip | cut -d' ' -f1)" = d5192c3c735ff95c6b181bf2d4d77448d8b562fdb28dbd43f897fa4eae1f4832
+          python3 "$GITHUB_WORKSPACE/code/tools/equipment/build_five_systems.py" --source-zip equipment/source.zip --output equipment/rules.json
+          python3 "$GITHUB_WORKSPACE/code/tools/equipment/build_five_effects.py" --base-cache equipment/rules.json --source-zip equipment/source.zip --output equipment/effects.json
+          rm equipment/source.zip
       - name: Build
         env: {USED: '${{ inputs.used_set }}'}
         run: |
@@ -75,6 +87,7 @@ jobs:
           for z in feedback/*.zip; do args+=(--feedback-zip "$z"); done
           for z in startup/*.zip; do [ -e "$z" ] && args+=(--startup-zip "$z"); done
           [ -z "$USED" ] || args+=(--used-set "$GITHUB_WORKSPACE/code/$USED")
+          args+=(--equipment-rules equipment/rules.json --equipment-effects equipment/effects.json)
           python3 "$GITHUB_WORKSPACE/code/tools/pack/build_game_pack.py" --repo "$GITHUB_WORKSPACE/code" "${args[@]}" --output out > report.json
           rm -rf pack addon cooked feedback startup
           python3 -c "import json;r=json.load(open('report.json'));print(r['pack_id'],r['bytes']);[print(p) for p in r['parts']];print(json.dumps(r['groups'],indent=1));print(json.dumps(r['pins'],indent=1))"
