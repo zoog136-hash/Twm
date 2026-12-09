@@ -2,7 +2,9 @@ name: Build game pack (one pick install)
 # Merges the published, pinned inputs into one set of game pack parts
 # (zoog136-hash/- tools/pack/build_game_pack.py): original pack parts, the UI /
 # world-links / smelt add-ons, the pinned cooked actor parts, the combat
-# feedback files and the startup seed shards. Every input is checked against
+# feedback files, the startup seed shards, the equipment five-systems rules
+# built from the original tables, and the original lobby Spine pack and
+# guardian glow atlas (UI128.dat) from the media release. Every input is checked against
 # the pins in the game code at code_ref; output is deterministic.
 # Published only as a DRAFT release: players get it after the missing-resource
 # gate passes and the game code pins it (cooked MEMBERS_DIGEST, startup pins).
@@ -16,6 +18,7 @@ on:
       cooked_addon_tags: {description: 'pinned cooked add-on releases (comma separated)', required: false, default: 'cooked-63fb1355-v2-r6-addon1'}
       feedback_tag: {description: 'pinned combat feedback release', required: true, default: 'cooked-63fb1355-v2-r6-feedback'}
       startup_tag: {description: 'startup seed release (empty = none)', required: false, default: 'startup-523.1187'}
+      media_tag: {description: 'original lobby Spine parts + UI128.dat release (empty = none)', required: false, default: 'spine-lobby-ui128-20261112'}
       used_set: {description: 'used-set JSON path in code_ref (empty = every original member)', required: false, default: ''}
 permissions:
   contents: write
@@ -43,6 +46,8 @@ jobs:
             scripts/boot
             scripts/equipment523
             scripts/resources/cooked_actor_format.gd
+            scripts/characters/lobby_pack_installer.gd
+            data/growth/guardian_media.json
             data/pack
       - name: Download pinned inputs
         env:
@@ -53,6 +58,7 @@ jobs:
           COOKED_ADDONS: ${{ inputs.cooked_addon_tags }}
           FEEDBACK: ${{ inputs.feedback_tag }}
           STARTUP: ${{ inputs.startup_tag }}
+          MEDIA: ${{ inputs.media_tag }}
         run: |
           set -euo pipefail
           cd /mnt/w; mkdir -p pack addon cooked feedback startup
@@ -64,6 +70,14 @@ jobs:
           for t in "${extra[@]}"; do mkdir -p "cooked/$t"; gh release download "$t" -R "$GITHUB_REPOSITORY" -D "cooked/$t" -p 'twilight523-cooked-*.zip'; done
           gh release download "$FEEDBACK" -R "$GITHUB_REPOSITORY" -D feedback -p '*.zip'
           [ -z "$STARTUP" ] || gh release download "$STARTUP" -R "$GITHUB_REPOSITORY" -D startup -p 'twilight523-startup-*.zip'
+          if [ -n "$MEDIA" ]; then
+            # The lobby archive is published in three byte-split parts; joined
+            # it is the archive lobby_pack_installer.gd pins (checked at build).
+            mkdir -p media
+            gh release download "$MEDIA" -R "$GITHUB_REPOSITORY" -D media -p 'TWILIGHT_original_Spine_lobby_applied_20261112.zip.00*' -p 'UI128.dat'
+            cat media/TWILIGHT_original_Spine_lobby_applied_20261112.zip.001 media/TWILIGHT_original_Spine_lobby_applied_20261112.zip.002 media/TWILIGHT_original_Spine_lobby_applied_20261112.zip.003 > media/lobby.zip
+            rm media/TWILIGHT_original_Spine_lobby_applied_20261112.zip.00*
+          fi
           du -sh pack addon cooked feedback startup; df -h /mnt
       - name: Build equipment five-systems rules from the original tables
         run: |
@@ -88,8 +102,9 @@ jobs:
           for z in startup/*.zip; do [ -e "$z" ] && args+=(--startup-zip "$z"); done
           [ -z "$USED" ] || args+=(--used-set "$GITHUB_WORKSPACE/code/$USED")
           args+=(--equipment-rules equipment/rules.json --equipment-effects equipment/effects.json)
+          if [ -e media/lobby.zip ]; then args+=(--lobby-zip media/lobby.zip --guardian-ui128 media/UI128.dat); fi
           python3 "$GITHUB_WORKSPACE/code/tools/pack/build_game_pack.py" --repo "$GITHUB_WORKSPACE/code" "${args[@]}" --output out > report.json
-          rm -rf pack addon cooked feedback startup
+          rm -rf pack addon cooked feedback startup media
           python3 -c "import json;r=json.load(open('report.json'));print(r['pack_id'],r['bytes']);[print(p) for p in r['parts']];print(json.dumps(r['groups'],indent=1));print(json.dumps(r['pins'],indent=1))"
       - name: Record part SHA-256
         run: |
