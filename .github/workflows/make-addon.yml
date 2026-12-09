@@ -1,0 +1,73 @@
+name: Make game pack add-on
+# An incremental add-on for one game pack (zoog136-hash/- tools/pack/
+# make_addon_pack.py): original members picked from published ZIPs and/or a
+# regenerated startup seed shard. Bound to the base game pack id; published as
+# a DRAFT release next to it.
+on:
+  workflow_dispatch:
+    inputs:
+      code_ref: {description: 'zoog136-hash/- branch or SHA with tools/pack', required: true, default: 'main'}
+      base_tag: {description: 'game pack release (game-<id8>)', required: true}
+      from_tag: {description: 'release whose ZIPs members are picked from (empty = none)', required: false, default: 'pack-63fb1355'}
+      members: {description: 'members JSON path in code_ref (empty = none)', required: false, default: ''}
+      startup_tag: {description: 'regenerated startup shard release (empty = none)', required: false, default: ''}
+      name: {description: 'release suffix, e.g. a1', required: true}
+permissions:
+  contents: write
+jobs:
+  make:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Free disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc || true
+          sudo mkdir -p /mnt/w && sudo chown "$USER" /mnt/w
+      - uses: actions/checkout@v4
+        with:
+          repository: zoog136-hash/-
+          ref: ${{ inputs.code_ref }}
+          path: code
+          sparse-checkout: |
+            tools/pack
+            scripts/boot
+            scripts/resources/cooked_actor_format.gd
+            data/pack
+      - name: Download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ inputs.base_tag }}
+          FROM: ${{ inputs.from_tag }}
+          STARTUP: ${{ inputs.startup_tag }}
+          MEMBERS: ${{ inputs.members }}
+        run: |
+          set -euo pipefail
+          cd /mnt/w; mkdir -p base from startup
+          gh release download "$BASE" -R "$GITHUB_REPOSITORY" -D base -p 'twilight523-game-*.zip'
+          [ -z "$MEMBERS" ] || gh release download "$FROM" -R "$GITHUB_REPOSITORY" -D from -p '*.zip'
+          [ -z "$STARTUP" ] || gh release download "$STARTUP" -R "$GITHUB_REPOSITORY" -D startup -p 'twilight523-startup-*.zip'
+      - name: Make
+        env: {MEMBERS: '${{ inputs.members }}'}
+        run: |
+          set -euo pipefail
+          cd /mnt/w
+          args=()
+          for z in base/*.zip; do args+=(--base-zip "$z"); done
+          for z in from/*.zip; do [ -e "$z" ] && args+=(--from-zip "$z"); done
+          for z in startup/*.zip; do [ -e "$z" ] && args+=(--startup-zip "$z"); done
+          [ -z "$MEMBERS" ] || args+=(--members "$GITHUB_WORKSPACE/code/$MEMBERS")
+          python3 "$GITHUB_WORKSPACE/code/tools/pack/make_addon_pack.py" "${args[@]}" --output out | tee report.json
+      - name: Publish draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ inputs.base_tag }}
+          NAME: ${{ inputs.name }}
+        run: |
+          set -euo pipefail
+          cd /mnt/w
+          [[ "$NAME" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "name: lower-case letters, digits, -"; exit 1; }
+          tag="$BASE-addon-$NAME"
+          id=$(python3 -c "import json;print(json.load(open('out/addon_pack_report.json'))['addon_id'][:8])")
+          gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$tag" -R "$GITHUB_REPOSITORY" --target main --draft \
+            --title "추가 팩 $id ($BASE 전용, 초안)" --notes "게임 팩 $BASE 에만 설치됩니다. 앱 설정의 추가 리소스 설치에서 조각을 한꺼번에 선택하세요."
+          gh release upload "$tag" -R "$GITHUB_REPOSITORY" --clobber out/twilight523-addon-*.zip out/addon_pack_report.json
