@@ -97,7 +97,7 @@ jobs:
           df -h /mnt
           cd "$GITHUB_WORKSPACE/code"
           /mnt/w/Godot_v4.7.2-stable_linux.x86_64 --headless --path . --editor --import --quit > /dev/null 2>&1 || true
-          XDG_DATA_HOME=/mnt/w/prof /mnt/w/Godot_v4.7.2-stable_linux.x86_64 --headless --path . -s res://tools/pack/usage_static_actors.gd -- --pack=/mnt/w/src --out=/mnt/w/actors.json > /mnt/w/actors.log 2>&1 || { tail -40 /mnt/w/actors.log; exit 1; }
+          XDG_DATA_HOME=/mnt/w/prof /mnt/w/Godot_v4.7.2-stable_linux.x86_64 --headless --path . -s res://tools/pack/usage_static_actors.gd -- --pack=/mnt/w/src --cooked=/mnt/w/ck/source523/cooked --out=/mnt/w/actors.json > /mnt/w/actors.log 2>&1 || { tail -40 /mnt/w/actors.log; exit 1; }
           python3 tools/pack/usage_static.py --pack /mnt/w/src --actors /mnt/w/actors.json --platform phone --cooked /mnt/w/ck/source523/cooked --out /mnt/w/phone.json --used-set /mnt/w/used_set.json | tail -3
           python3 -c "import json;d=json.load(open('/mnt/w/used_set.json'));m=d['members'];print('USED_SET', d.get('schema'), len(m) if isinstance(m,list) else m, d.get('member_list_sha256'))"
           rm -rf /mnt/w/src /mnt/w/ck /mnt/w/prof /mnt/w/Godot_v4.7.2-stable_linux.x86_64 /mnt/w/phone.json /mnt/w/actors.json
