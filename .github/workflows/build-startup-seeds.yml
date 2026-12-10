@@ -11,7 +11,7 @@ on:
     inputs:
       code_ref: {description: 'zoog136-hash/- full commit SHA', required: true}
       source_tag: {description: 'original pack release', required: true, default: 'pack-63fb1355'}
-      addons: {description: 'add-on assets of source_tag', required: true, default: 'twilight523-addon-ui50.zip,twilight523-addon-world-links.zip,twilight523-addon-equipment-smelt.zip'}
+      addons: {description: 'add-on assets of source_tag', required: true, default: 'twilight523-addon-ui51.zip,twilight523-addon-world-links.zip,twilight523-addon-equipment-smelt.zip'}
       release_tag: {description: 'new draft release for the seeds (must not exist)', required: true}
 permissions:
   contents: write
