@@ -11,6 +11,7 @@ on:
       from_tag: {description: 'release whose ZIPs members are picked from (empty = none)', required: false, default: 'pack-63fb1355'}
       members: {description: 'members JSON path in code_ref (empty = none)', required: false, default: ''}
       startup_tag: {description: 'regenerated startup shard release (empty = none)', required: false, default: ''}
+      sections: {description: 'SECTION=ROOT=ASSET of from_tag, space separated (e.g. ui=ui51=twilight523-addon-ui51.zip); empty = none', required: false, default: ''}
       name: {description: 'release suffix, e.g. a1', required: true}
 permissions:
   contents: write
@@ -40,14 +41,21 @@ jobs:
           FROM: ${{ inputs.from_tag }}
           STARTUP: ${{ inputs.startup_tag }}
           MEMBERS: ${{ inputs.members }}
+          SECTIONS: ${{ inputs.sections }}
         run: |
           set -euo pipefail
           cd /mnt/w; mkdir -p base from startup
           gh release download "$BASE" -R "$GITHUB_REPOSITORY" -D base -p 'twilight523-game-*.zip'
           [ -z "$MEMBERS" ] || gh release download "$FROM" -R "$GITHUB_REPOSITORY" -D from -p '*.zip'
+          mkdir -p sections
+          for spec in $SECTIONS; do
+            asset="${spec#*=}"; asset="${asset#*=}"
+            [[ "$asset" =~ ^[A-Za-z0-9._-]+\.zip$ ]] || { echo "bad section asset: $asset"; exit 1; }
+            gh release download "$FROM" -R "$GITHUB_REPOSITORY" -D sections -p "$asset"
+          done
           [ -z "$STARTUP" ] || gh release download "$STARTUP" -R "$GITHUB_REPOSITORY" -D startup -p 'twilight523-startup-*.zip'
       - name: Make
-        env: {MEMBERS: '${{ inputs.members }}'}
+        env: {MEMBERS: '${{ inputs.members }}', SECTIONS: '${{ inputs.sections }}'}
         run: |
           set -euo pipefail
           cd /mnt/w
@@ -56,6 +64,10 @@ jobs:
           for z in from/*.zip; do [ -e "$z" ] && args+=(--from-zip "$z"); done
           for z in startup/*.zip; do [ -e "$z" ] && args+=(--startup-zip "$z"); done
           [ -z "$MEMBERS" ] || args+=(--members "$GITHUB_WORKSPACE/code/$MEMBERS")
+          for spec in $SECTIONS; do
+            section="${spec%%=*}"; rest="${spec#*=}"; root="${rest%%=*}"; asset="${rest#*=}"
+            args+=(--section-from-zip "$section=$root=/mnt/w/sections/$asset")
+          done
           python3 "$GITHUB_WORKSPACE/code/tools/pack/make_addon_pack.py" "${args[@]}" --output out | tee report.json
       - name: Publish draft release
         env:
