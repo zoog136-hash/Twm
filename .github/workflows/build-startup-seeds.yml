@@ -1,0 +1,97 @@
+name: Build startup seeds (twilight523-startup-*.zip)
+# Builds the private startup seed shards (zoog136-hash/- tools/boot/
+# prepare_private_startup.py) for the game code at code_ref against the
+# published original pack, the given add-ons and the equipment five-systems
+# rules generated from the original tables (the same sections and manifest
+# SHAs as the game pack, so the startup source key matches it). Publishes the
+# shards, source523_seed.json and verification.json as a DRAFT release; the game
+# pack build takes them with startup_tag. Nothing existing is overwritten.
+on:
+  workflow_dispatch:
+    inputs:
+      code_ref: {description: 'zoog136-hash/- full commit SHA', required: true}
+      source_tag: {description: 'original pack release', required: true, default: 'pack-63fb1355'}
+      addons: {description: 'add-on assets of source_tag', required: true, default: 'twilight523-addon-ui50.zip,twilight523-addon-world-links.zip,twilight523-addon-equipment-smelt.zip'}
+      release_tag: {description: 'new draft release for the seeds (must not exist)', required: true}
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - name: Free disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          sudo mkdir -p /mnt/w && sudo chown "$USER" /mnt/w
+          df -h / /mnt
+      - uses: actions/checkout@v4
+        with:
+          repository: zoog136-hash/-
+          ref: ${{ inputs.code_ref }}
+          path: code
+      - name: Refuse an existing release
+        env: {GH_TOKEN: '${{ github.token }}', TAG: '${{ inputs.release_tag }}'}
+        run: |
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "$TAG exists"; exit 1; fi
+      - name: Godot 4.7.2
+        run: |
+          set -euo pipefail
+          cd /mnt/w
+          curl -L --fail --retry 2 -o godot.zip https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q godot.zip && rm godot.zip && chmod +x Godot_v4.7.2-stable_linux.x86_64
+      - name: Original pack, add-ons and equipment rules
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ inputs.source_tag }}
+          ADDONS: ${{ inputs.addons }}
+        run: |
+          set -euo pipefail
+          cd /mnt/w; mkdir -p z
+          gh release download "$SOURCE" -R "$GITHUB_REPOSITORY" -D z -p 'twilight523-resources-*.zip'
+          IFS=, read -ra names <<< "$ADDONS"
+          for n in "${names[@]}"; do gh release download "$SOURCE" -R "$GITHUB_REPOSITORY" -D z -p "$n"; done
+          python3 "$GITHUB_WORKSPACE/code/tools/ci_source523_pack.py" --zips z --output src
+          rm -rf z
+          mkdir -p src/equipment523
+          python3 "$GITHUB_WORKSPACE/code/tools/equipment/build_five_systems.py" --source-zip src/tables/source.zip --output /mnt/w/eq/rules.json
+          python3 "$GITHUB_WORKSPACE/code/tools/equipment/build_five_effects.py" --base-cache /mnt/w/eq/rules.json --source-zip src/tables/source.zip --output /mnt/w/eq/effects.json
+          cp /mnt/w/eq/rules.json /mnt/w/eq/effects.json src/equipment523/
+          # The game pack carries this section in its descriptor
+          # (tools/pack/build_game_pack.py equipment_members); the startup
+          # source key reads every section's manifest SHA.
+          python3 - <<'PY'
+          import hashlib, json, os, re
+          code = open(os.environ["GITHUB_WORKSPACE"] + "/code/scripts/equipment523/pack_store.gd", encoding="utf-8").read()
+          pin = re.search(r'GAME_PACK_RULES_SHA256: String = "([0-9a-f]{64})"', code).group(1)
+          raw = open("/mnt/w/src/equipment523/rules.json", "rb").read()
+          assert hashlib.sha256(raw).hexdigest() == pin, "equipment rules differ from pack_store.gd"
+          p = "/mnt/w/src/source523_pack.json"
+          d = json.load(open(p, encoding="utf-8"))
+          d["equipment523"] = {"root": "equipment523", "manifest": "equipment523/rules.json", "manifest_sha256": pin}
+          open(p, "w", encoding="utf-8").write(json.dumps(d, ensure_ascii=False))
+          print("DESCRIPTOR_SECTIONS", sorted(k for k, v in d.items() if isinstance(v, dict) and "manifest_sha256" in v))
+          PY
+          df -h /mnt
+      - name: Prepare startup seeds
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE/code"
+          /mnt/w/Godot_v4.7.2-stable_linux.x86_64 --headless --path . --editor --import --quit > /dev/null 2>&1 || true
+          python3 tools/boot/prepare_private_startup.py --godot /mnt/w/Godot_v4.7.2-stable_linux.x86_64 --source523-pack /mnt/w/src --output /mnt/w/seeds --timeout 3000 | tee /mnt/w/summary.json
+          cd /mnt/w/seeds
+          sha256sum twilight523-startup-*.zip source523_seed.json | tee /mnt/w/sums.txt
+          python3 -c "import json;d=json.load(open('source523_seed.json'));print('SEED_SOURCE',d['source']);[print('SEED_ARCHIVE',json.dumps(a,sort_keys=True)[:400]) for a in d['archives']]"
+      - name: Publish draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+          CODE_REF: ${{ inputs.code_ref }}
+        run: |
+          set -euo pipefail
+          cd /mnt/w/seeds
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target main --draft \
+            --title "시작 준비 자료 $TAG (검증 전 초안)" \
+            --notes "TWILIGHT 523 시작 준비 자료(게임 코드 $CODE_REF). 게임 팩 빌드의 startup_tag 입력으로 씁니다. 게임 코드 핀과 첫 부팅 seed hit 확인 전에는 배포하지 않습니다."
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" twilight523-startup-*.zip source523_seed.json verification.json /mnt/w/sums.txt
+          echo "published draft $TAG"
