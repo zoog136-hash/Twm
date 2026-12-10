@@ -1,0 +1,83 @@
+name: Build UI add-on (twilight523-addon-ui.zip)
+# Rebuilds the original UI add-on from the published original pack and the
+# game code at code_ref (zoog136-hash/- tools/ui/build_client523_main_ui_pack.py
+# + tools/android/build_client523_addon.py). The ui section comes from the
+# pack's ui_icons/inputs (the 523 client UI index); the world_map section is
+# copied from the add-on already published on source_tag (same contract).
+# Output is deterministic: the run fails unless the ZIP SHA-256 equals
+# expect_sha256, then uploads it to source_tag under asset_name.
+on:
+  workflow_dispatch:
+    inputs:
+      code_ref: {description: 'zoog136-hash/- branch or SHA', required: true, default: 'main'}
+      source_tag: {description: 'original pack release', required: true, default: 'pack-63fb1355'}
+      base_addon: {description: 'published add-on on source_tag holding the world_map section', required: true, default: 'twilight523-addon-ui.zip'}
+      expect_sha256: {description: 'expected SHA-256 of the built twilight523-addon-ui.zip', required: true}
+      asset_name: {description: 'asset name to upload as (must not exist yet)', required: true, default: 'twilight523-addon-ui50.zip'}
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Free disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          sudo mkdir -p /mnt/w && sudo chown "$USER" /mnt/w
+      - uses: actions/checkout@v4
+        with:
+          repository: zoog136-hash/-
+          ref: ${{ inputs.code_ref }}
+          path: code
+      - name: Python packages
+        run: pip install pillow zstandard
+      - name: Download and extract UI inputs and world map
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ inputs.source_tag }}
+          BASE: ${{ inputs.base_addon }}
+        run: |
+          set -euo pipefail
+          cd /mnt/w; mkdir -p pack ex base
+          gh release download "$SOURCE" -R "$GITHUB_REPOSITORY" -D pack -p 'twilight523-resources-*.zip'
+          for z in pack/*.zip; do unzip -qo "$z" 'source523/ui_icons/inputs/*' -d ex || true; rm "$z"; done
+          gh release download "$SOURCE" -R "$GITHUB_REPOSITORY" -D base -p "$BASE"
+          unzip -qo "base/$BASE" 'source523/world_map/*' -d ex
+          test -s ex/source523/ui_icons/inputs/source-index.json
+          test -s ex/source523/world_map/contract.json
+          # The index names members by the absolute path of the machine that
+          # built it; point them at this extraction.
+          python3 - <<'PY'
+          import json, re
+          p = "/mnt/w/ex/source523/ui_icons/inputs/source-index.json"
+          text = open(p, encoding="utf-8").read()
+          text = re.sub(r'"/[^"]*?/ui523/inputs/', '"/mnt/w/ex/source523/ui_icons/inputs/', text)
+          json.loads(text)
+          open("/mnt/w/source-index.json", "w", encoding="utf-8").write(text)
+          PY
+          df -h /mnt
+      - name: Build
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE/code"
+          python3 tools/ui/build_client523_main_ui_pack.py --source-index /mnt/w/source-index.json --output /mnt/w/main_pack > /mnt/w/main_pack.json
+          python3 -c "import json;d=json.load(open('/mnt/w/main_pack.json'));print('UI_PACK',d['manifest_sha256'],d['scenes'],d['files'],'blockers',d['blockers']);assert d['blockers']==0"
+          python3 tools/android/build_client523_addon.py --ui /mnt/w/main_pack --world-map /mnt/w/ex/source523/world_map --output /mnt/w/out
+          cat /mnt/w/out/source523_addon_report.json
+          sha256sum /mnt/w/out/twilight523-addon-ui.zip | tee /mnt/w/sum.txt
+      - name: Check and upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ inputs.source_tag }}
+          EXPECT: ${{ inputs.expect_sha256 }}
+          NAME: ${{ inputs.asset_name }}
+        run: |
+          set -euo pipefail
+          cd /mnt/w
+          got=$(cut -d' ' -f1 sum.txt)
+          [ "$got" = "$EXPECT" ] || { echo "built $got, expected $EXPECT"; exit 1; }
+          if gh release view "$SOURCE" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qx "$NAME"; then echo "$NAME already exists"; exit 1; fi
+          cp out/twilight523-addon-ui.zip "$NAME"
+          gh release upload "$SOURCE" -R "$GITHUB_REPOSITORY" "$NAME"
+          echo "uploaded $NAME $got"
