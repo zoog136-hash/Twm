@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       code_ref: {description: 'zoog136-hash/- full commit SHA', required: true}
-      source_tag: {description: 'original pack release', required: true, default: 'pack-63fb1355'}
+      source_tag: {description: 'original pack release', required: true, default: 'pack-4d97efbf'}
       addons: {description: 'add-on assets of source_tag', required: true, default: 'twilight523-addon-ui52.zip,twilight523-addon-world-links.zip,twilight523-addon-equipment-smelt.zip'}
       release_tag: {description: 'new draft release for the seeds (must not exist)', required: true}
 permissions:
