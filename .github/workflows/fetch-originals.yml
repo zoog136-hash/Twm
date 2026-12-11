@@ -1,0 +1,79 @@
+name: Stage the original client from Drive (step 1 of the bank rebuild)
+# Runs inside the hour of a short-lived read-only Drive token (secret
+# DRIVE_TOKEN, Google OAuth Playground, scope drive.readonly). Downloads only the
+# files named by ID in tools/drive_originals.py, checks every chunk SHA-256,
+# every joined archive SHA-256 (restore list) and every loose gap file SHA-1
+# (523 files_info), then stores the verified files as assets of a DRAFT release
+# of this private repository for step 2 (rebuild-bank.yml). A draft release of
+# a private repository is visible only to its collaborators. Nothing original
+# is printed. Step 2 deletes the staging release after a successful rebuild.
+on:
+  workflow_dispatch:
+    inputs:
+      staging_tag: {description: 'new draft release that holds the verified originals', required: true, default: 'originals-staging'}
+      versions: {description: 'archive versions of the restore list', required: true, default: '508,512,513,515,517,519,520,522,523'}
+permissions:
+  contents: write
+concurrency:
+  group: rebuild-bank
+  cancel-in-progress: false
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Free disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          sudo mkdir -p /mnt/w && sudo chown "$USER" /mnt/w && chmod 700 /mnt/w
+      - uses: actions/checkout@v4
+      - name: Refuse an existing staging release
+        env: {GH_TOKEN: '${{ github.token }}', TAG: '${{ inputs.staging_tag }}'}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' | grep -qx "$TAG"; then echo "$TAG exists"; exit 1; fi
+      - name: Fetch from Drive by ID
+        env: {DRIVE_TOKEN: '${{ secrets.DRIVE_TOKEN }}'}
+        run: python3 tools/drive_originals.py fetch /mnt/w/orig "${{ inputs.versions }}"
+      - name: Verify every hash (no network)
+        run: |
+          set -euo pipefail
+          # verify joins the patch chunks; stage the chunks instead, so check a copy of the plan only.
+          python3 - <<'PY'
+          import hashlib, json, sys
+          sys.path.insert(0, "tools")
+          import drive_originals as d
+          from pathlib import Path
+          out = Path("/mnt/w/orig")
+          versions = {int(v) for v in "${{ inputs.versions }}".split(",")}
+          restore = json.loads((out / "restore.json").read_text(encoding="utf-8"))
+          info = {f["path"]: f for f in json.loads((out / "files_info.json.523").read_text())["files"]}
+          assert hashlib.sha256((out / "files_info.json.523").read_bytes()).hexdigest() == d.FILES_INFO_SHA256
+          for a in restore["archives"]:
+              if int(a["version"]) not in versions: continue
+              whole = hashlib.sha256(); total = 0
+              for i, c in enumerate(a["chunks"]):
+                  body = (out / f"v{a['version']}.{i + 1:03d}").read_bytes()
+                  assert len(body) == int(c["bytes"]) and hashlib.sha256(body).hexdigest() == c["sha256"]
+                  whole.update(body); total += len(body)
+              assert total == int(a["original_size_bytes"]) and whole.hexdigest() == a["sha256"], a["version"]
+          for path in d.GAP:
+              body = (out / "gap" / path).read_bytes()
+              assert len(body) == int(info[path]["size"]) and hashlib.sha1(body).hexdigest() == info[path]["hash"]
+          print(json.dumps({"verified_archives": len(versions), "gap_files": len(d.GAP)}))
+          PY
+      - name: Store in a private draft release
+        env: {GH_TOKEN: '${{ github.token }}', TAG: '${{ inputs.staging_tag }}'}
+        run: |
+          set -euo pipefail
+          cd /mnt/w/orig
+          # Release assets are flat: gap files keep their client path with '__'.
+          for f in $(cd gap && find . -type f | sed 's#^\./##'); do mv "gap/$f" "gap__$(echo "$f" | sed 's#/#__#g')"; done
+          rm -rf gap
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target main --draft \
+            --title "원본 임시 보관 (비공개 초안, bank 재생성 후 삭제)" \
+            --notes "rebuild-bank.yml 입력. 해시는 restore list / files_info 핀으로 검증됨. 배포 금지."
+          ls | xargs -n 20 gh release upload "$TAG" -R "$GITHUB_REPOSITORY"
+          echo "staged $(ls | wc -l) files"
+      - name: Delete local copies
+        if: always()
+        run: rm -rf /mnt/w
