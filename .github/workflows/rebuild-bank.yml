@@ -36,7 +36,12 @@ jobs:
     steps:
       - name: Free disk
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          # The bank (~10 GB) plus the extracted client and later the pack
+          # parts need more than the default ~33 GB free on /.
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost \
+            /usr/share/swift /usr/local/.ghcup /usr/local/share/powershell /usr/local/share/chromium /usr/local/lib/node_modules || true
+          sudo docker image prune -a -f >/dev/null 2>&1 || true
+          sudo swapoff -a 2>/dev/null; sudo rm -f /mnt/swapfile /swapfile 2>/dev/null || true
           sudo mkdir -p /mnt/w && sudo chown "$USER" /mnt/w && chmod 700 /mnt/w
           df -h / /mnt
       - uses: actions/checkout@v4
@@ -50,7 +55,9 @@ jobs:
             tools/lineagem_original
             tools/android
       - name: Python packages of the bank builder
-        run: pip install -q -r code/tools/lineagem_original/requirements.txt
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install -q -r code/tools/lineagem_original/requirements.txt
       - name: Download the staged originals and re-verify
         env: {GH_TOKEN: '${{ github.token }}', TAG: '${{ inputs.staging_tag }}'}
         run: |
@@ -108,7 +115,7 @@ jobs:
           fi
           unset CONTENT_PASSWORD CONTENT_PASSWORD_B64
           set +e
-          python3 "$GITHUB_WORKSPACE/code/tools/lineagem_original/build_client523_private_install.py" $args "${pw[@]}" \
+          "$RUNNER_TEMP/venv/bin/python" "$GITHUB_WORKSPACE/code/tools/lineagem_original/build_client523_private_install.py" $args "${pw[@]}" \
             --runtime-tables-zip tables/source.zip --output /mnt/w/inst > build.json 2> build.err
           rc=$?
           set -e
@@ -153,7 +160,7 @@ jobs:
         run: |
           set -euo pipefail
           cd /mnt/w; r=x/source523
-          python3 "$GITHUB_WORKSPACE/code/tools/android/build_client523_resource_pack.py" \
+          "$RUNNER_TEMP/venv/bin/python" "$GITHUB_WORKSPACE/code/tools/android/build_client523_resource_pack.py" \
             --tables $r/tables/source.zip --bank inst/bank --images $r/images --maps $r/maps \
             --tiles $r/tiles --ui-icons $r/ui_icons --output out > report.json
           python3 -c "import json;r=json.load(open('report.json'));print(r['pack_id']);[print(p) for p in r['parts']]"
