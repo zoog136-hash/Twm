@@ -65,7 +65,7 @@ jobs:
           for f in gap__*; do p=$(echo "${f#gap__}" | sed 's#__#/#g'); mkdir -p "gap/$(dirname "$p")"; mv "$f" "gap/$p"; done
           cd /mnt/w
           # Every hash again (pins, chunks, archives, gap SHA-1); any mismatch stops the run.
-          python3 twm/tools/drive_originals.py verify /mnt/w/orig "${{ inputs.versions }}"
+          python3 "$GITHUB_WORKSPACE/twm/tools/drive_originals.py" verify /mnt/w/orig "${{ inputs.versions }}"
           test -s /mnt/w/orig/plan.json
           df -h /mnt
       - name: Runtime tables ZIP (d5192c3c) from the resource pack
@@ -108,7 +108,7 @@ jobs:
           fi
           unset CONTENT_PASSWORD CONTENT_PASSWORD_B64
           set +e
-          python3 code/tools/lineagem_original/build_client523_private_install.py $args "${pw[@]}" \
+          python3 "$GITHUB_WORKSPACE/code/tools/lineagem_original/build_client523_private_install.py" $args "${pw[@]}" \
             --runtime-tables-zip tables/source.zip --output /mnt/w/inst > build.json 2> build.err
           rc=$?
           set -e
@@ -153,7 +153,7 @@ jobs:
         run: |
           set -euo pipefail
           cd /mnt/w; r=x/source523
-          python3 code/tools/android/build_client523_resource_pack.py \
+          python3 "$GITHUB_WORKSPACE/code/tools/android/build_client523_resource_pack.py" \
             --tables $r/tables/source.zip --bank inst/bank --images $r/images --maps $r/maps \
             --tiles $r/tiles --ui-icons $r/ui_icons --output out > report.json
           python3 -c "import json;r=json.load(open('report.json'));print(r['pack_id']);[print(p) for p in r['parts']]"
