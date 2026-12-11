@@ -6,13 +6,12 @@ name: Rebuild SP2 bank and resource pack from the original client
 # then rebuilds the resource pack of source_tag with that bank in place of the
 # old one. Publishes ONLY a DRAFT release; nothing original is printed.
 #
-# Inputs come from the user's private Google Drive by file ID (tools/
-# drive_originals.py): the restore list and the 523 files_info are pinned by
-# SHA-256, every chunk and joined archive is checked against the restore list,
-# every loose gap file against the files_info SHA-1. Secrets:
-#   DRIVE_TOKEN            short-lived read-only Drive access token
-#   CONTENT_PASSWORD_B64   base64 of the client content-table password
-# Both are only read from the environment and never written to the log.
+# Inputs: the private draft release written by fetch-originals.yml (step 1),
+# re-verified here (restore list / files_info pins, every chunk and archive
+# SHA-256, every gap file SHA-1). No secret is used. The client content tables
+# are not decoded (the user has no content password): the runtime-pinned tables
+# ZIP d5192c3c is the table source (user-approved; needs game code with
+# --tables-from-zip, zoog136-hash/- #1676).
 # The downloaded originals and the extracted client are deleted before the
 # resource pack is assembled and again at the end, whatever the outcome.
 on:
@@ -20,7 +19,9 @@ on:
     inputs:
       code_ref: {description: 'zoog136-hash/- full commit SHA (bank builder)', required: true}
       source_tag: {description: 'resource pack release whose other sections are kept', required: true, default: 'pack-63fb1355'}
-      versions: {description: 'archive versions of the restore list to fetch', required: true, default: '508,512,513,515,517,519,520,522,523'}
+      staging_tag: {description: 'draft release written by fetch-originals.yml', required: true, default: 'originals-staging'}
+      versions: {description: 'archive versions of the restore list', required: true, default: '508,512,513,515,517,519,520,522,523'}
+      delete_staging: {description: 'delete the staging release after a successful rebuild', required: true, default: 'true'}
 permissions:
   contents: write
 concurrency:
@@ -48,11 +49,22 @@ jobs:
             tools/android
       - name: Python packages of the bank builder
         run: pip install -q -r code/tools/lineagem_original/requirements.txt
-      - name: Fetch originals from Drive (by ID, SHA checked)
-        env: {DRIVE_TOKEN: '${{ secrets.DRIVE_TOKEN }}'}
+      - name: Download the staged originals and re-verify
+        env: {GH_TOKEN: '${{ github.token }}', TAG: '${{ inputs.staging_tag }}'}
         run: |
           set -euo pipefail
-          python3 twm/tools/drive_originals.py /mnt/w/orig "${{ inputs.versions }}"
+          mkdir -p /mnt/w/orig; cd /mnt/w/orig
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name==\"$TAG\") | .id")
+          [ -n "$id" ] || { echo "staging release $TAG not found"; exit 1; }
+          for a in $(gh api "repos/$GITHUB_REPOSITORY/releases/$id/assets?per_page=100&page=1" --jq '.[] | "\(.id):\(.name)"') \
+                   $(gh api "repos/$GITHUB_REPOSITORY/releases/$id/assets?per_page=100&page=2" --jq '.[] | "\(.id):\(.name)"'); do
+            gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/${a%%:*}" > "${a#*:}"
+          done
+          for f in gap__*; do p=$(echo "${f#gap__}" | sed 's#__#/#g'); mkdir -p "gap/$(dirname "$p")"; mv "$f" "gap/$p"; done
+          cd /mnt/w
+          # Every hash again (pins, chunks, archives, gap SHA-1); any mismatch stops the run.
+          python3 twm/tools/drive_originals.py verify /mnt/w/orig "${{ inputs.versions }}"
+          test -s /mnt/w/orig/plan.json
           df -h /mnt
       - name: Runtime tables ZIP (d5192c3c) from the resource pack
         env: {GH_TOKEN: '${{ github.token }}', SOURCE: '${{ inputs.source_tag }}'}
@@ -66,21 +78,18 @@ jobs:
           done
           test "$(sha256sum tables/source.zip | cut -d' ' -f1)" = d5192c3c735ff95c6b181bf2d4d77448d8b562fdb28dbd43f897fa4eae1f4832
       - name: Build the bank (source adapter, metadata, bank, static pictures)
-        env: {CONTENT_PASSWORD_B64: '${{ secrets.CONTENT_PASSWORD_B64 }}'}
         run: |
           set -euo pipefail
           cd /mnt/w
-          [ -n "$CONTENT_PASSWORD_B64" ] || { echo "CONTENT_PASSWORD_B64 secret is not set"; exit 1; }
-          umask 077; printf '%s' "$CONTENT_PASSWORD_B64" > pw.b64
           args=$(python3 -c "import json;p=json.load(open('orig/plan.json'));print(' '.join(['--client-zip '+x for x in p['base_parts']]+['--patch-zip '+x for x in p['patches']]+['--client-dir '+p['gap_dir'],'--files-info '+p['files_info']]))")
           set +e
+          # No content password: tables come from the runtime-pinned ZIP (not verified against the client).
           python3 code/tools/lineagem_original/build_client523_private_install.py $args \
-            --content-password-b64-file pw.b64 --runtime-tables-zip tables/source.zip --output /mnt/w/inst > build.json 2> build.err
+            --runtime-tables-zip tables/source.zip --output /mnt/w/inst > build.json 2> build.err
           rc=$?
           set -e
-          rm -f pw.b64
           # Counts only: the summary holds no client file names.
-          python3 -c "import json;t=open('build.json').read();i=t.find('{');d=json.loads(t[i:]) if i>=0 else {};print(json.dumps({k:d.get(k) for k in ('requested_actions','compiled_actions','compiled_raw_members','action_statuses')}))" || true
+          python3 -c "import json;t=open('build.json').read();i=t.find('{');d=json.loads(t[i:]) if i>=0 else {};print(json.dumps({k:d.get(k) for k in ('tables_source','requested_actions','compiled_actions','compiled_raw_members','action_statuses')}))" || true
           if [ $rc -ne 0 ]; then tail -c 1500 build.err | sed -E 's#/mnt/w/[^ ]*#<path>#g'; exit $rc; fi
           sha256sum inst/bank/manifest.json
       - name: Acceptance (transform bodies once missing from the old bank)
@@ -101,7 +110,7 @@ jobs:
         run: |
           # The bank's raw/ files are hard links (--link-raw); removing the
           # extracted client keeps them. Nothing original remains elsewhere.
-          rm -rf /mnt/w/orig /mnt/w/inst/source /mnt/w/inst/meta /mnt/w/pw.b64 /mnt/w/build.err
+          rm -rf /mnt/w/orig /mnt/w/inst/source /mnt/w/inst/meta /mnt/w/build.err
           df -h /mnt
       - name: Other sections of the resource pack
         env: {GH_TOKEN: '${{ github.token }}', SOURCE: '${{ inputs.source_tag }}'}
@@ -138,6 +147,13 @@ jobs:
             --notes "${{ inputs.source_tag }}의 다른 섹션 + game code ${{ inputs.code_ref }}의 빌더로 원본 클라이언트에서 다시 만든 bank(manifest $bank). 초안: cook-actors, build-game-pack, seed, 게임 코드 핀이 끝나기 전에는 배포하지 않습니다."
           gh release upload "$tag" -R "$GITHUB_REPOSITORY" out/twilight523-resources-*.zip dl/twilight523-addon-*.zip report.json
           echo "published draft $tag (bank manifest $bank)"
+      - name: Delete the staging release
+        if: success() && inputs.delete_staging == 'true'
+        env: {GH_TOKEN: '${{ github.token }}', TAG: '${{ inputs.staging_tag }}'}
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name==\"$TAG\" and .draft) | .id")
+          [ -z "$id" ] || gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+          echo "staging release removed"
       - name: Final cleanup
         if: always()
         run: rm -rf /mnt/w
