@@ -1,0 +1,143 @@
+name: Rebuild SP2 bank and resource pack from the original client
+# Rebuilds the source SP2 bank with the bank builder of the game code at
+# code_ref (zoog136-hash/- tools/lineagem_original/
+# build_client523_private_install.py: source adapter -> metadata -> bank with
+# the client 24fps default, absent-layer and frame rules -> static pictures),
+# then rebuilds the resource pack of source_tag with that bank in place of the
+# old one. Publishes ONLY a DRAFT release; nothing original is printed.
+#
+# Inputs come from the user's private Google Drive by file ID (tools/
+# drive_originals.py): the restore list and the 523 files_info are pinned by
+# SHA-256, every chunk and joined archive is checked against the restore list,
+# every loose gap file against the files_info SHA-1. Secrets:
+#   DRIVE_TOKEN            short-lived read-only Drive access token
+#   CONTENT_PASSWORD_B64   base64 of the client content-table password
+# Both are only read from the environment and never written to the log.
+# The downloaded originals and the extracted client are deleted before the
+# resource pack is assembled and again at the end, whatever the outcome.
+on:
+  workflow_dispatch:
+    inputs:
+      code_ref: {description: 'zoog136-hash/- full commit SHA (bank builder)', required: true}
+      source_tag: {description: 'resource pack release whose other sections are kept', required: true, default: 'pack-63fb1355'}
+      versions: {description: 'archive versions of the restore list to fetch', required: true, default: '508,512,513,515,517,519,520,522,523'}
+permissions:
+  contents: write
+concurrency:
+  group: rebuild-bank
+  cancel-in-progress: false
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - name: Free disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          sudo mkdir -p /mnt/w && sudo chown "$USER" /mnt/w && chmod 700 /mnt/w
+          df -h / /mnt
+      - uses: actions/checkout@v4
+        with: {path: twm}
+      - uses: actions/checkout@v4
+        with:
+          repository: zoog136-hash/-
+          ref: ${{ inputs.code_ref }}
+          path: code
+          sparse-checkout: |
+            tools/lineagem_original
+            tools/android
+      - name: Python packages of the bank builder
+        run: pip install -q -r code/tools/lineagem_original/requirements.txt
+      - name: Fetch originals from Drive (by ID, SHA checked)
+        env: {DRIVE_TOKEN: '${{ secrets.DRIVE_TOKEN }}'}
+        run: |
+          set -euo pipefail
+          python3 twm/tools/drive_originals.py /mnt/w/orig "${{ inputs.versions }}"
+          df -h /mnt
+      - name: Runtime tables ZIP (d5192c3c) from the resource pack
+        env: {GH_TOKEN: '${{ github.token }}', SOURCE: '${{ inputs.source_tag }}'}
+        run: |
+          set -euo pipefail
+          cd /mnt/w; mkdir -p dl tables
+          for n in $(gh release view "$SOURCE" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep '^twilight523-resources-'); do
+            gh release download "$SOURCE" -R "$GITHUB_REPOSITORY" -D dl -p "$n"
+            if unzip -p "dl/$n" source523/tables/source.zip > tables/source.zip 2>/dev/null && [ -s tables/source.zip ]; then rm -f "dl/$n"; break; fi
+            rm -f "dl/$n"
+          done
+          test "$(sha256sum tables/source.zip | cut -d' ' -f1)" = d5192c3c735ff95c6b181bf2d4d77448d8b562fdb28dbd43f897fa4eae1f4832
+      - name: Build the bank (source adapter, metadata, bank, static pictures)
+        env: {CONTENT_PASSWORD_B64: '${{ secrets.CONTENT_PASSWORD_B64 }}'}
+        run: |
+          set -euo pipefail
+          cd /mnt/w
+          [ -n "$CONTENT_PASSWORD_B64" ] || { echo "CONTENT_PASSWORD_B64 secret is not set"; exit 1; }
+          umask 077; printf '%s' "$CONTENT_PASSWORD_B64" > pw.b64
+          args=$(python3 -c "import json;p=json.load(open('orig/plan.json'));print(' '.join(['--client-zip '+x for x in p['base_parts']]+['--patch-zip '+x for x in p['patches']]+['--client-dir '+p['gap_dir'],'--files-info '+p['files_info']]))")
+          set +e
+          python3 code/tools/lineagem_original/build_client523_private_install.py $args \
+            --content-password-b64-file pw.b64 --runtime-tables-zip tables/source.zip --output /mnt/w/inst > build.json 2> build.err
+          rc=$?
+          set -e
+          rm -f pw.b64
+          # Counts only: the summary holds no client file names.
+          python3 -c "import json;t=open('build.json').read();i=t.find('{');d=json.loads(t[i:]) if i>=0 else {};print(json.dumps({k:d.get(k) for k in ('requested_actions','compiled_actions','compiled_raw_members','action_statuses')}))" || true
+          if [ $rc -ne 0 ]; then tail -c 1500 build.err | sed -E 's#/mnt/w/[^ ]*#<path>#g'; exit $rc; fi
+          sha256sum inst/bank/manifest.json
+      - name: Acceptance (transform bodies once missing from the old bank)
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          m = json.load(open("/mnt/w/inst/bank/manifest.json"))
+          want = {16975: 100, 18672: 78, 18674: 36, 18676: 78, 18678: 78, 18692: 79}
+          got = {k: len(m["actors"].get(f"sprite:{k}", {})) for k in want}
+          print(json.dumps({"transform_actions": got, "actors": len(m["actors"]), "members": len(m["members"])}))
+          assert got == want, "transform actors are not compiled as verified locally (449 actions)"
+          c = m["consumer_contract"]
+          assert c.get("native_selector_policy") and c.get("native_activation_policy"), "bank contract lacks the native markers"
+          PY
+      - name: Delete the originals and the extracted client
+        if: always()
+        run: |
+          # The bank's raw/ files are hard links (--link-raw); removing the
+          # extracted client keeps them. Nothing original remains elsewhere.
+          rm -rf /mnt/w/orig /mnt/w/inst/source /mnt/w/inst/meta /mnt/w/pw.b64 /mnt/w/build.err
+          df -h /mnt
+      - name: Other sections of the resource pack
+        env: {GH_TOKEN: '${{ github.token }}', SOURCE: '${{ inputs.source_tag }}'}
+        run: |
+          set -euo pipefail
+          cd /mnt/w; mkdir -p x
+          for n in $(gh release view "$SOURCE" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep '^twilight523-resources-'); do
+            gh release download "$SOURCE" -R "$GITHUB_REPOSITORY" -D dl -p "$n"
+            unzip -q -o "dl/$n" -d x -x 'source523/bank/*'; rm -f "dl/$n"
+          done
+          gh release download "$SOURCE" -R "$GITHUB_REPOSITORY" -D dl -p 'twilight523-addon-*.zip'
+          rm -f x/source523/source523_part.json x/source523/source523_pack.json
+          du -sh x/source523/* inst/bank; df -h /mnt
+      - name: Rebuild the resource pack with the new bank
+        run: |
+          set -euo pipefail
+          cd /mnt/w; r=x/source523
+          python3 code/tools/android/build_client523_resource_pack.py \
+            --tables $r/tables/source.zip --bank inst/bank --images $r/images --maps $r/maps \
+            --tiles $r/tiles --ui-icons $r/ui_icons --output out > report.json
+          python3 -c "import json;r=json.load(open('report.json'));print(r['pack_id']);[print(p) for p in r['parts']]"
+      - name: Publish draft release
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          set -euo pipefail
+          cd /mnt/w
+          id=$(python3 -c "import json;print(json.load(open('report.json'))['pack_id'][:8])")
+          bank=$(sha256sum inst/bank/manifest.json | cut -c1-64)
+          n=$(ls out/twilight523-resources-*.zip | wc -l)
+          tag="pack-$id"
+          gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 && { echo "$tag exists"; exit 1; }
+          gh release create "$tag" -R "$GITHUB_REPOSITORY" --target main --draft \
+            --title "리소스팩 $id ($n조각, bank 재생성, 초안)" \
+            --notes "${{ inputs.source_tag }}의 다른 섹션 + game code ${{ inputs.code_ref }}의 빌더로 원본 클라이언트에서 다시 만든 bank(manifest $bank). 초안: cook-actors, build-game-pack, seed, 게임 코드 핀이 끝나기 전에는 배포하지 않습니다."
+          gh release upload "$tag" -R "$GITHUB_REPOSITORY" out/twilight523-resources-*.zip dl/twilight523-addon-*.zip report.json
+          echo "published draft $tag (bank manifest $bank)"
+      - name: Final cleanup
+        if: always()
+        run: rm -rf /mnt/w
