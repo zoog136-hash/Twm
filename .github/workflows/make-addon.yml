@@ -8,7 +8,7 @@ on:
     inputs:
       code_ref: {description: 'zoog136-hash/- branch or SHA with tools/pack', required: true, default: 'main'}
       base_tag: {description: 'game pack release (game-<id8>)', required: true}
-      from_tag: {description: 'release whose ZIPs members are picked from (empty = none)', required: false, default: 'pack-63fb1355'}
+      from_tag: {description: 'release whose ZIPs members are picked from (empty = none)', required: false, default: 'pack-4d97efbf'}
       members: {description: 'members JSON path in code_ref (empty = none)', required: false, default: ''}
       startup_tag: {description: 'regenerated startup shard release (empty = none)', required: false, default: ''}
       sections: {description: 'SECTION=ROOT=ASSET of from_tag, space separated (e.g. ui=ui51=twilight523-addon-ui52.zip); empty = none', required: false, default: ''}

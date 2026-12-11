@@ -9,7 +9,7 @@ name: Cook 523 actors (build-time composited actor pack)
 on:
   workflow_dispatch:
     inputs:
-      source_tag: {description: 'original pack release', required: true, default: 'pack-63fb1355'}
+      source_tag: {description: 'original pack release', required: true, default: 'pack-4d97efbf'}
       code_ref: {description: 'zoog136-hash/- branch or SHA with tools/cook', required: true, default: 'main'}
       shards: {description: 'parallel shards = cooked parts (each part <= 1.9 GB)', required: true, default: '8'}
       limit: {description: 'actors per shard (0 = all; >0 publishes a -trial release)', required: true, default: '0'}
