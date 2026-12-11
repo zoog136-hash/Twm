@@ -135,7 +135,7 @@ jobs:
         run: |
           # The bank's raw/ files are hard links (--link-raw); removing the
           # extracted client keeps them. Nothing original remains elsewhere.
-          rm -rf /mnt/w/orig /mnt/w/inst/source /mnt/w/inst/meta /mnt/w/build.err /mnt/w/pw.b64
+          sudo rm -rf /mnt/w/orig /mnt/w/inst/source /mnt/w/inst/meta /mnt/w/build.err /mnt/w/pw.b64
           df -h /mnt
       - name: Other sections of the resource pack
         env: {GH_TOKEN: '${{ github.token }}', SOURCE: '${{ inputs.source_tag }}'}
@@ -181,4 +181,4 @@ jobs:
           echo "staging release removed"
       - name: Final cleanup
         if: always()
-        run: rm -rf /mnt/w
+        run: sudo rm -rf /mnt/w

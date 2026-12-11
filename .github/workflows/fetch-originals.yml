@@ -76,4 +76,4 @@ jobs:
           echo "staged $(ls | wc -l) files"
       - name: Delete local copies
         if: always()
-        run: rm -rf /mnt/w
+        run: sudo rm -rf /mnt/w
