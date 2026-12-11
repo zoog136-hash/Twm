@@ -24,7 +24,12 @@ jobs:
     steps:
       - name: Free disk
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          # The bank (~10 GB) plus the extracted client and later the pack
+          # parts need more than the default ~33 GB free on /.
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost \
+            /usr/share/swift /usr/local/.ghcup /usr/local/share/powershell /usr/local/share/chromium /usr/local/lib/node_modules || true
+          sudo docker image prune -a -f >/dev/null 2>&1 || true
+          sudo swapoff -a 2>/dev/null; sudo rm -f /mnt/swapfile /swapfile 2>/dev/null || true
           sudo mkdir -p /mnt/w && sudo chown "$USER" /mnt/w && chmod 700 /mnt/w
       - uses: actions/checkout@v4
       - name: Refuse an existing staging release
