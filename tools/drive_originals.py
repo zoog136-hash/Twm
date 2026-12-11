@@ -109,7 +109,7 @@ def verify(out, versions):
 
 def fetch_all(out, versions):
     token = os.environ.get("DRIVE_TOKEN", "")
-    if not token: sys.exit("DRIVE_TOKEN secret is not set")
+    if not token: sys.exit("DRIVE_TOKEN secret is not set (Twm > Settings > Secrets and variables > Actions > Repository secrets)")
     out.mkdir(parents=True, exist_ok=True)
     fetch(RESTORE_ID, out / "restore.json", token)
     fetch(FILES_INFO_ID, out / "files_info.json.523", token)
