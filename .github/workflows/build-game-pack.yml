@@ -13,7 +13,7 @@ on:
     inputs:
       code_ref: {description: 'zoog136-hash/- branch or SHA with tools/pack', required: true, default: 'main'}
       source_tag: {description: 'original pack release', required: true, default: 'pack-63fb1355'}
-      addons: {description: 'add-on assets of source_tag', required: true, default: 'twilight523-addon-ui51.zip,twilight523-addon-world-links.zip,twilight523-addon-equipment-smelt.zip'}
+      addons: {description: 'add-on assets of source_tag', required: true, default: 'twilight523-addon-ui52.zip,twilight523-addon-world-links.zip,twilight523-addon-equipment-smelt.zip'}
       cooked_tag: {description: 'pinned cooked actor release', required: true, default: 'cooked-63fb1355-v2-r9'}
       cooked_addon_tags: {description: 'pinned cooked add-on releases (comma separated, empty = none)', required: false, default: ''}
       feedback_tag: {description: 'pinned combat feedback release', required: true, default: 'cooked-63fb1355-v2-r6-feedback'}
