@@ -8,8 +8,9 @@ name: Rebuild SP2 bank and resource pack from the original client
 #
 # Inputs: the private draft release written by fetch-originals.yml (step 1),
 # re-verified here (restore list / files_info pins, every chunk and archive
-# SHA-256, every gap file SHA-1). Optional secret CONTENT_PASSWORD (plain text):
-# when set, the client content DATs are decoded and must equal the runtime
+# SHA-256, every gap file SHA-1). Optional secret CONTENT_PASSWORD_B64 (the
+# password already in base64; takes precedence) or CONTENT_PASSWORD (plain
+# text, encoded here): when set, the client content DATs are decoded and must equal the runtime
 # tables ZIP d5192c3c (standard path). When unset, the runtime-pinned ZIP is the
 # table source without that comparison (user-approved fallback; needs game code
 # with --tables-from-zip, zoog136-hash/- #1676).
@@ -79,13 +80,22 @@ jobs:
           done
           test "$(sha256sum tables/source.zip | cut -d' ' -f1)" = d5192c3c735ff95c6b181bf2d4d77448d8b562fdb28dbd43f897fa4eae1f4832
       - name: Build the bank (source adapter, metadata, bank, static pictures)
-        env: {CONTENT_PASSWORD: '${{ secrets.CONTENT_PASSWORD }}'}
+        env: {CONTENT_PASSWORD_B64: '${{ secrets.CONTENT_PASSWORD_B64 }}', CONTENT_PASSWORD: '${{ secrets.CONTENT_PASSWORD }}'}
         run: |
           set -euo pipefail
           cd /mnt/w
           args=$(python3 -c "import json;p=json.load(open('orig/plan.json'));print(' '.join(['--client-zip '+x for x in p['base_parts']]+['--patch-zip '+x for x in p['patches']]+['--client-dir '+p['gap_dir'],'--files-info '+p['files_info']]))")
           pw=()
-          if [ -n "${CONTENT_PASSWORD:-}" ]; then
+          if [ -n "${CONTENT_PASSWORD_B64:-}" ]; then
+            # Standard path with the password already in base64 (takes precedence).
+            umask 077
+            python3 -c "import base64,binascii,os,sys;v=os.environ['CONTENT_PASSWORD_B64'].strip();print('::add-mask::'+v)
+          try: base64.b64decode(v, validate=True)
+          except binascii.Error: sys.exit('CONTENT_PASSWORD_B64 is not valid base64')
+          open('pw.b64','w').write(v)"
+            pw=(--content-password-b64-file /mnt/w/pw.b64)
+            echo "table source: client content DATs (base64 password supplied), compared with the runtime ZIP"
+          elif [ -n "${CONTENT_PASSWORD:-}" ]; then
             # Standard path: decode the client content DATs and require the runtime
             # tables ZIP to be identical. The secret is masked by Actions; its
             # base64 form is masked here and only ever written to a 0600 file.
@@ -96,7 +106,7 @@ jobs:
           else
             echo "table source: runtime-pinned ZIP (no password; user-approved fallback, not compared)"
           fi
-          unset CONTENT_PASSWORD
+          unset CONTENT_PASSWORD CONTENT_PASSWORD_B64
           set +e
           python3 code/tools/lineagem_original/build_client523_private_install.py $args "${pw[@]}" \
             --runtime-tables-zip tables/source.zip --output /mnt/w/inst > build.json 2> build.err
