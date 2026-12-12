@@ -1,0 +1,27 @@
+name: publish-release
+# Publishes a draft game pack or add-on release (draft -> public) so the
+# coordinator can ship without a manual web click. Only game-<id> and
+# game-<id>-addon-<n> tags are allowed; bank, cooked, pack-* and
+# originals-staging releases stay draft.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (game-xxxxxxxx or game-xxxxxxxx-addon-aN)"
+        required: true
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^game-[0-9a-f]{8}(-addon-a[0-9]{1,3})?$ ]] || { echo "::error::tag $TAG is not a game pack or add-on"; exit 1; }
+          id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[]|select(.tag_name==\"$TAG\")|.id" | head -1)
+          [ -n "$id" ] || { echo "::error::no release $TAG"; exit 1; }
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -F draft=false --jq '"\(.tag_name) draft=\(.draft)"'
