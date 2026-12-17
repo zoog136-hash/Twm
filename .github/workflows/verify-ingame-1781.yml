@@ -1,11 +1,11 @@
-name: Compare full keypad grants with fractional overload and sufficient real slots
+name: Check isolated blocked floor cells against object membership and live route guards
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: drop-pair-1783-97
+  group: drop-pair-1783-98
   cancel-in-progress: false
 jobs:
   review:
