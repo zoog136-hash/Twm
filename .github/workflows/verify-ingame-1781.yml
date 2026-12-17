@@ -1,11 +1,11 @@
-name: Original Giran support quickslot and palette before and after manual and AUTO touch
+name: Replay native top-tier ticket issuance, validation and bag taps
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: drop-pair-1783-80
+  group: drop-pair-1783-81
   cancel-in-progress: false
 jobs:
   review:
