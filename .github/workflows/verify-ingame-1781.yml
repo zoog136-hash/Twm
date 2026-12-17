@@ -1,11 +1,11 @@
-name: Check full balance MAX and overweight grants in original inventory
+name: Compare animated field ground registration against actual NPC placement
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: drop-pair-1783-82
+  group: drop-pair-1783-83
   cancel-in-progress: false
 jobs:
   review:
