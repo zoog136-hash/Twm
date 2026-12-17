@@ -1,11 +1,11 @@
-name: Pair four live ticket decks with reverse-order repeats on original inputs
+name: Verify exact two-scene delta and run independent ticket checks on separate heads
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: card-hud-1781
+  group: play-stone-1781
   cancel-in-progress: false
 jobs:
   review:
@@ -31,6 +31,13 @@ jobs:
         with:
           persist-credentials: false
           path: .review
+      - name: Verify original UI project input tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -u .review/tools/recover_index.py
+      - name: Prepare original pack builder
+        run: pip install pillow zstandard
       - name: Read six pinned game parts and approved A2
         env:
           GH_TOKEN: ${{ github.token }}
