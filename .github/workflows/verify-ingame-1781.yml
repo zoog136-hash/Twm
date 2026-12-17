@@ -1,11 +1,11 @@
-name: Compare exact branch in regular Aden and five actor spawns
+name: Compare original paying and unpaid NPCs after idle preparation
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: drop-pair-1783-57
+  group: drop-pair-1783-58
   cancel-in-progress: false
 jobs:
   review:
