@@ -1,11 +1,11 @@
-name: Compare original paying and unpaid NPCs after idle preparation
+name: Interrupt original Aden preparation with a live first kill
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: drop-pair-1783-58
+  group: drop-pair-1783-59
   cancel-in-progress: false
 jobs:
   review:
