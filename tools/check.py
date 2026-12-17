@@ -43,11 +43,11 @@ def test(tag,case,marker,args=None,alias=None):
 
 
 pinned["trial"]="b1d084aedf3944037bc7b2179fec0a58b9d53a64"
-stage('base')
-src=(work/'base-ref'/'tests/benchmark_first_kill_drops.gd').read_text()
-prefix=src[:src.index('\tvar killed: Dictionary')].replace('var entered: Variant','world.rng.seed=1783\n\tseed(1783)\n\tvar entered: Variant')
+pinned["trial"]="940414f450dbd65954a5a91fa118683463cfe408"
+stage("trial")
 ok=[]
-(stages["base"]/"tests/decorground.gd").write_text(prefix+"\tvar field:Variant=world.field_map\n\tvar near:Dictionary={}\n\tvar blocked:Dictionary={}\n\tvar totals:Dictionary={}\n\tfor cell:Vector2i in [Vector2i(33336,32683),Vector2i(33439,32522),Vector2i(33241,32255),Vector2i(33175,32511)]:\n\t\tvar point:Vector2=field.coordinates.to_world(Vector2(cell))\n\t\tvar across:Vector2=field.coordinates.to_world(Vector2(cell+Vector2i.RIGHT))\n\t\tvar start:Vector2=field.coordinates.to_world(Vector2(cell+Vector2i.LEFT))\n\t\tprint(\"PLAY_CLEAR \",cell,\" \",field.walkable(point),\" manual=\",field.line_clear(start,across),\" path=\",field.path(start,across).size(),\" direct=\",field._new_path_navigator().can_step(cell-field.coordinates.origin,2))\n\tfor origin:Vector2i in field._source_chunks:\n\t\tif origin.x<32960 or origin.y<32064 or origin.x>33664 or origin.y>32960:continue\n\t\tvar row:Dictionary=field._raw.read_member(field._source_chunks[origin])\n\t\tif row.is_empty():continue\n\t\tvar obj:PackedByteArray=row.sections.objects\n\t\tvar a:PackedByteArray=row.sections.attributes\n\t\tvar f:PackedByteArray=row.sections.floor\n\t\tvar cells:Dictionary={}\n\t\tvar off:=4\n\t\tfor j in obj.decode_u32(0):\n\t\t\tvar num:=obj.decode_u16(off+2)\n\t\t\toff+=4\n\t\t\tfor part in num:\n\t\t\t\tvar idx:=int(obj[off]/2)+obj[off+1]*64\n\t\t\t\tcells.get_or_add(idx,[]).append([num,obj[off+2],obj.decode_u32(off+3)>>8])\n\t\t\t\toff+=7\n\t\tfor y in range(1,63):\n\t\t\tfor x in range(1,63):\n\t\t\t\tvar at:=x+y*64\n\t\t\t\tvar both:=a.decode_u32(at*4)\n\t\t\t\tif (both&65537)==0:continue\n\t\t\t\tif f.decode_u32(at*8)==4294967295 or f.decode_u32(at*8+4)==4294967295:continue\n\t\t\t\tvar surrounded:=true\n\t\t\t\tfor shift in [-65,-64,-63,-1,1,63,64,65]:\n\t\t\t\t\tif (a.decode_u32((at+shift)*4)&65537)!=0:\n\t\t\t\t\t\tsurrounded=false\n\t\t\t\t\t\tbreak\n\t\t\t\tif not surrounded:continue\n\t\t\t\tvar pieces:Array=cells.get(at,[])\n\t\t\t\tvar key:=str([both,pieces.size(),pieces[0] if not pieces.is_empty() else [],f.decode_u32(at*8)>>8])\n\t\t\t\tvar counts:Array=totals.get_or_add(key,[0,0,0])\n\t\t\t\tcounts[0]+=1\n\t\t\t\tif (both&262148)>0:counts[1]+=1\n\t\t\t\telse:counts[2]+=1\n\t\t\t\tif not blocked.has(key):blocked[key]=origin+Vector2i(x,y)\n\tvar keys:Array=totals.keys()\n\tkeys.sort_custom(func(l,r):return totals[l][0]>totals[r][0])\n\tfor k in keys.slice(0,32):\n\t\tvar src:Vector2i=blocked[k]\n\t\tprint(\"PLAY_ISLAND \",src,\" \",k,\" \",totals[k],\" \",field.source_cell_info(src).status)\n\tprint(\"ISLAND_DONE \",totals.size())\n\tworld.queue_free()\n\tawait process_frame\n\tquit(0)\n")
-ok=test("base","decorground","ISLAND_DONE",["--phone=1","--mode=stay","--idle=240","--twilight-cooked-actors="+str(pack/"cooked")])
+for typ in ["native","cooked"]:
+    args=[] if typ=="native" else ["--twilight-cooked-actors="+str(pack/"cooked")]
+    ok.append(test("trial","town_npc_far_tap_main_test","TOWN_NPC_FAR_TAP_RESULT",args,typ))
 print("PAIR_JOB",ok)
-assert ok
+assert all(ok)

@@ -1,11 +1,11 @@
-name: Check isolated blocked floor cells against object membership and live route guards
+name: Confirm actual far-body taps at both merchants using the final tracked test
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: drop-pair-1783-98
+  group: drop-pair-1783-99
   cancel-in-progress: false
 jobs:
   review:
