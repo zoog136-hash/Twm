@@ -1,11 +1,11 @@
-name: Trace single hit and critical warmups with identical four-hit rolls
+name: Verify lifetime of every original critical overlay in unchanged Main
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: drop-pair-1783-68
+  group: drop-pair-1783-69
   cancel-in-progress: false
 jobs:
   review:
