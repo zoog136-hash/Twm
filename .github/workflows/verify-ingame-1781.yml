@@ -1,11 +1,11 @@
-name: Measure source descriptors and actor binding for 1785 at actual first kill
+name: Measure graph discovery reuse across the 1785 idle queue and first kills
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: drop-pair-1783-73
+  group: drop-pair-1783-74
   cancel-in-progress: false
 jobs:
   review:
