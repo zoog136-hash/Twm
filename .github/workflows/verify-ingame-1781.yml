@@ -1,11 +1,11 @@
-name: Verify per-input spans before frame rotation and inspect every listed draw unit
+name: Confirm both independent RNG streams and count bag publications on the real skill tap
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: skill-input-1783
+  group: skill-rng-1783
   cancel-in-progress: false
 jobs:
   review:
