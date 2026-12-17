@@ -1,11 +1,11 @@
-name: Test the specific placed bonfire against live field barriers and map art
+name: Play across the verified ground prop and check shared navigation
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: drop-pair-1783-106
+  group: drop-pair-1783-107
   cancel-in-progress: false
 jobs:
   review:
