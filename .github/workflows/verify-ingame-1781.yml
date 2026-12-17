@@ -1,11 +1,11 @@
-name: Replay native top-tier ticket issuance, validation and bag taps
+name: Check full balance MAX and overweight grants in original inventory
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: drop-pair-1783-81
+  group: drop-pair-1783-82
   cancel-in-progress: false
 jobs:
   review:
