@@ -1,11 +1,11 @@
-name: Compare animated field ground registration against actual NPC placement
+name: Trace original skill rows from a populated village HUD through screen drags
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: drop-pair-1783-83
+  group: drop-pair-1783-84
   cancel-in-progress: false
 jobs:
   review:
