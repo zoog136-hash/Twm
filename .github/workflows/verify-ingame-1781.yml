@@ -1,11 +1,11 @@
-name: Cross-reference Aden scenery with NpcClass Sprite and extended map metadata
+name: Correlate active source tiles with ClientMapObject and explicit sprite groups
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: drop-pair-1783-104
+  group: drop-pair-1783-105
   cancel-in-progress: false
 jobs:
   review:
