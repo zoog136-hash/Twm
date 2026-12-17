@@ -1,11 +1,11 @@
-name: Verify the real RGB8 skill award and random draws on the final inventory checks
+name: Separate cold table reads and graph work in Aden
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: skill-original-pixel
+  group: drop-pair-1783-55
   cancel-in-progress: false
 jobs:
   review:
