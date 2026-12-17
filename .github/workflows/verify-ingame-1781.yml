@@ -1,11 +1,11 @@
-name: Compare 1783 native and commercial skill pack deal from the same tap boundary
+name: Verify per-input spans before frame rotation and inspect every listed draw unit
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: skill-pairs-1783
+  group: skill-input-1783
   cancel-in-progress: false
 jobs:
   review:
