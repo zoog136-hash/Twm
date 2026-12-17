@@ -36,11 +36,40 @@ def test(tag,case,marker,args=None,alias=None):
     return good and ok
 
 
-stage('base')
-p=Path('tests/multi_hit_skills523_main_test.gd')
-s=p.read_text().replace('QA.enter_game(world, "요정")','QA.enter_game(world, "뇌신")')
-s=s[:s.index('\tawait audit_child_hits()',s.index('func run()'))]+'''	var installed:bool=true
-	await probe()
-'''+s[s.index('\tworld.queue_free()',s.index('func run()')):]+'\n'+"const UB=preload(\"res://scripts/resources/current523_buff_data.gd\")\n\nfunc read_links(kind:String,id:int,rows:Array) -> void:\n\tfor b:Dictionary in rows:\n\t\tvar t:String=str(b.type.get(\"Name\",\"\"))\n\t\tvar v:int=int(b.bonus.get(\"Value\",0))\n\t\tvar bid:int=int(b.bonus.get(\"ID\",0))\n\t\tvar link:int=int(b.link.get(\"ID\",0))\n\t\tvar meta:Array=[b.link.get(\"MinSpellLevel\",0),b.link.get(\"CharacterLevel\",0),b.link.get(\"CharacterClass\",0),b.bonus.get(\"BonusApplicationTypeID\",0),b.bonus.get(\"BonusApplicationTargetID\",0)]\n\t\tprint(\"PLAY_EFFECT \",kind,id,\" \",link,\" \",bid,\" \",t,\" \",b.unit.get(\"Name\",\"\"),\" \",v,\" \",meta)\n\t\tif kind==\"S\" and t==\"BuffClassID\":\n\t\t\tvar buff:Dictionary=UB.describe(v)\n\t\t\tvar summary:Dictionary={}\n\t\t\tfor field:String in buff.lifecycle:\n\t\t\t\tif buff.lifecycle[field]:summary[field]=true\n\t\t\tprint(\"PLAY_BUFF \",v,\" \",buff.conditions,\" erase \",summary,\" \",buff.group.get(\"Name\",\"\"),\" \",buff.group.keys())\n\t\t\tread_links(\"B\",v,buff.bonuses)\n\t\tif t==\"StatusEffectID\":\n\t\t\tvar attr:Array=SOURCE_ROWS.related(\"StatusEffectAttr\",\"StatusEffectID\",v)\n\t\t\tfor a:Dictionary in attr:\n\t\t\t\tvar keys:Dictionary={}\n\t\t\t\tfor k:String in a:\n\t\t\t\t\tif (a[k] is float or a[k] is int or a[k] is bool) and a[k]:keys[k]=a[k]\n\t\t\t\tprint(\"PLAY_STATUS \",v,\" \",keys)\n\nconst BONUSES:=preload(\"res://scripts/resources/current523_bonus_data.gd\")\nfunc probe() -> void:\n\tfor entry:Dictionary in SOURCE_ROWS.related(\"BuffStack\",\"BuffClassID\",70211):\n\t\tfor link:Dictionary in SOURCE_ROWS.related(\"BuffStackBonus\",\"BuffStackID\",int(entry.ID)):\n\t\t\tvar d:Dictionary=BONUSES.describe(int(link.BonusID))\n\t\t\tprint(\"PLAY_MARK \",int(entry.StackCount),\" \",entry.isAdditionalStack,\" \",link.ID,\" \",link.BonusID,\" \",d.type.Name,\" \",d.unit.Name,\" \",d.bonus.Value,\" \",d.bonus.BonusApplicationTypeID,\" \",d.bonus.BonusApplicationTargetID)\n\tvar service=world.original_skills\n\tfor sid:int in [70371,70291]:\n\t\tvar key:String=service.catalog.source523.record_for_spell(sid)\n\t\tif key.is_empty():continue\n\t\tservice.catalog.learned[key]=1\n\t\tservice.catalog.revision+=1\n\t\tvar item:Dictionary=service.catalog.resolve(service.catalog.record_for(key))\n\t\tprint(\"PLAY_MARK passive \",sid,\" \",key,\" \",item.name,\" \",item.get(\"mode\"),\" \",item.get(\"power\"),\" \",item.get(\"stacks\"))\n\tfor id:int in [107843,70491,70081]:\n\t\tvar s:Dictionary=SPELLS.describe(id)\n\t\tvar visuals:Dictionary={}\n\t\tfor k:String in s.spell_class:\n\t\t\tif \"SpriteID\" in k and s.spell_class[k]:visuals[k]=s.spell_class[k]\n\t\tprint(\"PLAY_MARK visuals \",id,\" \",visuals)\n\tcheck(true,\"mark links\")\n"
-(stages['base']/'tests/u_links.gd').write_text(s)
-assert test("base","u_links","MULTI_HIT_SKILLS523_RESULT",[])
+pinned['after']='ed2e493eee9b23c7c44c43d554762e5a1907d279'
+for key in ['base','after']:stage(key)
+case="urakan523_main_test"
+prior={}
+source=(work/"after-ref"/"tests"/(case+".gd")).read_text()
+for key in ['base','after']:
+    parent='tests/multi_hit_skills523_main_test.gd'
+    if not (stages[key]/parent).is_file():shutil.copyfile(work/(key+'-ref')/parent,stages[key]/parent)
+    if key=='base':
+        s=source.split('\tvar plate = service._urakan')[0]
+    else:s=source
+    world_file=stages[key]/"scripts/world.gd"
+    prior[key]=world_file.read_bytes()
+    original=world_file.read_text()
+    for handler in ['_update_hud','_publish_timed_buff_hud']:
+        signature='func '+handler+'() -> void:\n'
+        assert original.count(signature)==1
+        original=original.replace(signature,signature+'\tif has_meta("replay_count"): set_meta("calls'+handler+'",int(get_meta("calls'+handler+'",0))+1)\n')
+    world_file.write_text(original)
+    s=s.replace('world.rng.seed = 5','world.set_meta("replay_count",true)\n\tworld.rng.seed = 5').replace('metrics.mp = world.mp','metrics.mp = world.mp\n\tmetrics.hud = [world.get_meta("calls_update_hud",0),world.get_meta("calls_publish_timed_buff_hud",0)]')
+    s=s.replace('metrics.tick_us = pulse_times','metrics.tick_us = pulse_times\n\tmetrics.hud_after = [world.get_meta("calls_update_hud",0),world.get_meta("calls_publish_timed_buff_hud",0)]')
+    diag=s.replace('var budget: Dictionary', 'print("PLAY_DIRECT ",projected.get("source_direct523",{}).get("spell_id")," learned ",service.catalog.owned(service.catalog.record_for(prerequisite))," cost ",projected.get("items"))\n\tvar budget: Dictionary').replace('metrics.mp = world.mp','metrics.mp = world.mp\n\tprint("PLAY_INPUT ",uses," ",world.hud.message_label.text," ",metrics)')
+    (stages[key]/'tests/urakan_trace.gd').write_text(diag)
+    path=stages[key]/'tests/urakan_trace.gd'
+    path.write_text(path.read_text().replace('var before: Array = service.targets(area,null)','print("PLAY_SIGHT ",world.player.global_position," ",mobs.map(func(t:TwilightMonster)->bool:return world._has_line_of_sight_world(world.player.global_position,t.global_position)), " ",mobs.map(func(t:TwilightMonster)->Vector2:return t.global_position))\n\tvar before: Array = service.targets(area,null)'))
+results=[]
+for tag in ['base','after']:
+    results.append(test(tag,"urakan_trace","URAKAN_RESULT",[]))
+for key in ['base','after']:
+    original=work/(key+'-ref')/"scripts/world.gd"
+    dst=stages[key]/"scripts/world.gd"
+    dst.write_bytes(prior[key])
+    assert dst.read_bytes()==original.read_bytes()
+results.append(test("after",case,"URAKAN_RESULT",[]))
+
+results.append(test("after","multi_hit_skills523_main_test","MULTI_HIT_SKILLS523_RESULT",[]))
+assert all(results)
