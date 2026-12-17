@@ -36,20 +36,21 @@ def test(tag,case,marker,args=None,alias=None):
                 import json as js
                 report=js.loads(line.split(" ",1)[1]).get("report",{})
                 print("PLAY hunt",tag,str(report)[:720],list(report.keys()),flush=True)
-        if line.startswith((marker,'AUTO_ROUTE_BENCH ','PLAY_','GROUND_TRACK','BODY_','SCENE_','ERROR:','SCRIPT ERROR')) or '_FAIL' in line:
+        if line.startswith((marker,'AUTO_ROUTE_BENCH ','PLAY_','BODY_','SCENE_','ERROR:','SCRIPT ERROR')) or '_FAIL' in line:
             print('PLAY',tag,name,line[:950],flush=True)
     print('PLAY result',tag,name,good,ok,flush=True)
     return good and ok
 
 
 pinned["trial"]="b1d084aedf3944037bc7b2179fec0a58b9d53a64"
-pinned["trial"]="b92a02906f0523cc52381a6273a1009ef6d2705e"
-stage("trial")
+stage('base')
+src=(work/'base-ref'/'tests/benchmark_first_kill_drops.gd').read_text()
+prefix=src[:src.index('\tvar killed: Dictionary')].replace('var entered: Variant','world.rng.seed=1783\n\tseed(1783)\n\tvar entered: Variant')
 ok=[]
-for typ in ['native','cooked']:
-    args=[] if typ=='native' else ['--twilight-cooked-actors='+str(pack/'cooked')]
-    ok.append(test("trial","monster_ground_main_test","GROUND_DONE",args,typ))
-ok.append(test("trial","town_npc_far_tap_main_test","TOWN_NPC_FAR_TAP_RESULT",[]))
-ok.append(test("trial","target_body_main_test","BODY_TARGET_RESULT",[]))
+print('PLAY inventories',[(x.name,str(x.parent.relative_to(pack))[:65]) for x in pack.rglob('list_0.spr')][:4])
+for mode in ['stay','direct']:
+    (stages['base']/'tests/decor.gd').write_text(prefix+"\tvar field:Variant=world.field_map\n\tvar loaded:Dictionary={}\n\tvar totals:Dictionary={}\n\tfor holder:Node in world.find_children(\"Current523BankMapObjects\",\"\",true,false):\n\t\tprint(\"PLAY_HOLDERS \",mode,\" \",holder.get_child_count(),\" \",holder.manifest_path.get_file())\n\t\tfor child in holder.get_children():\n\t\t\tif not child.has_meta(\"sprite_id\"):continue\n\t\t\tvar k:String=child.get_meta(\"record_key\")\n\t\t\tvar parts:=k.split(\":\")\n\t\t\tvar id:int=child.get_meta(\"sprite_id\")\n\t\t\tvar cell:=Vector2i(int(parts[1]),int(parts[2]))\n\t\t\tvar c:Dictionary=field.source_cell_info(cell)\n\t\t\tvar entry:Array=totals.get_or_add(id,[0,0,0])\n\t\t\tif c.walkable:entry[0]+=1\n\t\t\telse:entry[1]+=1\n\t\t\tvar ring:=0\n\t\t\tfor step in field.DIRECTIONS:\n\t\t\t\tif field.source_cell_info(cell+step).walkable:ring+=1\n\t\t\tif not c.walkable and ring>=7:entry[2]+=1\n\t\t\tif loaded.has(id) and (c.walkable or ring<7):continue\n\t\t\tvar d:Dictionary=child.get_meta(\"shown_sprite\",{})\n\t\t\tvar decl:Dictionary=d.get(\"static_declaration\",{})\n\t\t\tif loaded.is_empty():\n\t\t\t\tprint(\"PLAY_KEYS \",field.policy,\" \",k,\" \",d.keys(),\" \",decl.keys(),\" \",d.frames[0].layers[0].keys())\n\t\t\t\tvar actor:Variant=holder._bank.call(\"_actor_registry\",\"sprite:\"+str(id))\n\t\t\t\tif actor is Dictionary:print(\"PLAY_REG \",actor.keys().slice(0,20))\n\t\t\tloaded[id]=true\n\t\t\tprint(\"PLAY_DECOR \",mode,\" \",k,\" \",c.raw_pair,\" \",ring,\" \",decl.get(\"source_name_raw\",decl.get(\"name\",\"\")),\" \",d.frames[0].layers[0].get(\"source_name\",\"\"))\n\tprint(\"PLAY_COUNTS \",mode,\" \",totals)\n\tprint(\"DECOR_DONE \",mode,\" \",loaded.size())\n\tworld.queue_free()\n\tawait process_frame\n\tquit(0 if loaded.size()>0 else 1)\n")
+    args=['--land=4','--x=33267','--y=32414','--phone=1','--mode='+mode,'--idle=350','--twilight-cooked-actors='+str(pack/'cooked')]
+    ok.append(test('base','decor','DECOR_DONE',args,mode))
 print("PAIR_JOB",ok)
 assert all(ok)
