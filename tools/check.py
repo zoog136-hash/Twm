@@ -86,12 +86,12 @@ def play(tag,runtime,script,profile,extra=()):
 import zipfile
 base = stages['base']
 support = work/'art.zip'
-with zipfile.ZipFile(support,'w') as out:
+with zipfile.ZipFile(support,'w') as artwork:
     for sub in ('assets','.godot/imported'):
         for src in (base/sub).rglob('*'):
             if src.is_file() and src.suffix not in ('.gd','.gdc','.json'):
-                out.write(src,src.relative_to(base).as_posix())
-    assert 'assets/maps/aden/ground.gdshader' in out.namelist()
+                artwork.write(src,src.relative_to(base).as_posix())
+    assert 'assets/maps/aden/ground.gdshader' in artwork.namelist()
 qa = Path('tests/qa_class_selection.gd').read_text().split('extends RefCounted',1)[1]
 script = work/'ticket.gd'
 body = Path('.validation/tools/validation/replay_ticket.gd').read_text()
@@ -172,10 +172,6 @@ env0=dict(env,XDG_DATA_HOME=str(work/'prepare'),TWILIGHT_ENTRY_RESULT=str(work/'
 prep.run_game(engine,candidate,root/'tools/boot/verify_private_startup_install.gd',normal,work,env0,600)
 pack=normal
 print('PAIR_JOB second-install',len(json.loads((work/'report.json').read_bytes())['models']),flush=True)
-c=launch('candidate-1',candidate)
-d=launch('candidate-2',candidate)
-for name in sorted(REQUIRED):
-    print('PAIR_JOB revalidated',name,c[1].get(name),d[1].get(name),[fresh[name]['key'],fresh[name]['sha256']]==c[2].get(name),flush=True)
 import re
 def test_overlay(tag):
     tests=stages[tag]/'tests'
@@ -232,4 +228,9 @@ func _initialize() -> void:
 same=work/'ticket-test'
 first=exercise('ticket',candidate,'craft_twice',same)
 second=first and exercise('ticket',candidate,'use_crafted_boxes',same)
+c=launch('candidate-1',candidate)
+d=launch('candidate-2',candidate)
+for name in sorted(REQUIRED):
+    print('PAIR_JOB revalidated',name,c[1].get(name),d[1].get(name),[fresh[name]['key'],fresh[name]['sha256']]==c[2].get(name),flush=True)
+
 assert first and second and all(c[1].get(n,[None])[0]=='hit' and d[1].get(n,[None])[0]=='hit' and c[2].get(n)==[fresh[n]['key'],fresh[n]['sha256']] for n in REQUIRED)
