@@ -36,27 +36,11 @@ def test(tag,case,marker,args=None,alias=None):
     return good and ok
 
 
-pinned['after']='e8aad3ec8deb2f18821efcf7589f3b55f9443e94'
-for key in ['base','after']:stage(key)
-case="urakan523_main_test"
-source=(work/"after-ref"/"tests"/(case+".gd")).read_text()
-extra="const AX=preload(\"res://scripts/resources/current523_buff_data.gd\")\n\nfunc read_links(kind:String,id:int,rows:Array) -> void:\n\tfor b:Dictionary in rows:\n\t\tvar t:String=str(b.type.get(\"Name\",\"\"))\n\t\tvar v:int=int(b.bonus.get(\"Value\",0))\n\t\tvar bid:int=int(b.bonus.get(\"ID\",0))\n\t\tvar link:int=int(b.link.get(\"ID\",0))\n\t\tvar meta:Array=[b.link.get(\"MinSpellLevel\",0),b.link.get(\"CharacterLevel\",0),b.link.get(\"CharacterClass\",0),b.bonus.get(\"BonusApplicationTypeID\",0),b.bonus.get(\"BonusApplicationTargetID\",0)]\n\t\tprint(\"PLAY_EFFECT \",kind,id,\" \",link,\" \",bid,\" \",t,\" \",b.unit.get(\"Name\",\"\"),\" \",v,\" \",meta)\n\t\tif kind==\"S\" and t==\"BuffClassID\":\n\t\t\tvar buff:Dictionary=AX.describe(v)\n\t\t\tvar summary:Dictionary={}\n\t\t\tfor field:String in buff.lifecycle:\n\t\t\t\tif buff.lifecycle[field]:summary[field]=true\n\t\t\tprint(\"PLAY_BUFF \",v,\" \",buff.conditions,\" erase \",summary,\" \",buff.group.get(\"Name\",\"\"),\" \",buff.group.keys())\n\t\t\tread_links(\"B\",v,buff.bonuses)\n\t\tif t==\"StatusEffectID\":\n\t\t\tvar attr:Array=SOURCE_ROWS.related(\"StatusEffectAttr\",\"StatusEffectID\",v)\n\t\t\tfor a:Dictionary in attr:\n\t\t\t\tvar keys:Dictionary={}\n\t\t\t\tfor k:String in a:\n\t\t\t\t\tif (a[k] is float or a[k] is int or a[k] is bool) and a[k]:keys[k]=a[k]\n\t\t\t\tprint(\"PLAY_STATUS \",v,\" \",keys)\n\n"
-for key in ['base','after']:
-    parent='tests/multi_hit_skills523_main_test.gd'
-    if not (stages[key]/parent).is_file():shutil.copyfile(work/(key+'-ref')/parent,stages[key]/parent)
-    if key=='base':
-        s=source.split('\tvar plate = service._urakan')[0]+"""
-	for spell: int in [70501,70491]:
-		read_links("S",spell,SPELLS.describe(spell).bonuses)
-"""+extra
-    else:s=source
-    diag=s.replace('var budget: Dictionary', 'print("PLAY_DIRECT ",projected.get("source_direct523",{}).get("spell_id")," learned ",service.catalog.owned(service.catalog.record_for(prerequisite))," cost ",projected.get("items"))\n\tvar budget: Dictionary').replace('metrics.mp = world.mp','metrics.mp = world.mp\n\tprint("PLAY_INPUT ",uses," ",world.hud.message_label.text," ",metrics)')
-    (stages[key]/'tests/urakan_trace.gd').write_text(diag)
-    path=stages[key]/'tests/urakan_trace.gd'
-    path.write_text(path.read_text().replace('var before: Array = service.targets(area,null)','print("PLAY_SIGHT ",world.player.global_position," ",mobs.map(func(t:TwilightMonster)->bool:return world._has_line_of_sight_world(world.player.global_position,t.global_position)), " ",mobs.map(func(t:TwilightMonster)->Vector2:return t.global_position))\n\tvar before: Array = service.targets(area,null)'))
-results=[]
-for tag in ['base','after']:
-    results.append(test(tag,"urakan_trace","URAKAN_RESULT",[]))
-results.append(test("after",case,"URAKAN_RESULT",[]))
-
-assert all(results)
+stage('base')
+p=Path('tests/multi_hit_skills523_main_test.gd')
+s=p.read_text()
+s=s[:s.index('\tawait audit_child_hits()',s.index('func run()'))]+'''	var installed:bool=true
+	await probe()
+'''+s[s.index('\tworld.queue_free()',s.index('func run()')):]+'\n'+"const UB=preload(\"res://scripts/resources/current523_buff_data.gd\")\n\nfunc read_links(kind:String,id:int,rows:Array) -> void:\n\tfor b:Dictionary in rows:\n\t\tvar t:String=str(b.type.get(\"Name\",\"\"))\n\t\tvar v:int=int(b.bonus.get(\"Value\",0))\n\t\tvar bid:int=int(b.bonus.get(\"ID\",0))\n\t\tvar link:int=int(b.link.get(\"ID\",0))\n\t\tvar meta:Array=[b.link.get(\"MinSpellLevel\",0),b.link.get(\"CharacterLevel\",0),b.link.get(\"CharacterClass\",0),b.bonus.get(\"BonusApplicationTypeID\",0),b.bonus.get(\"BonusApplicationTargetID\",0)]\n\t\tprint(\"PLAY_EFFECT \",kind,id,\" \",link,\" \",bid,\" \",t,\" \",b.unit.get(\"Name\",\"\"),\" \",v,\" \",meta)\n\t\tif kind==\"S\" and t==\"BuffClassID\":\n\t\t\tvar buff:Dictionary=UB.describe(v)\n\t\t\tvar summary:Dictionary={}\n\t\t\tfor field:String in buff.lifecycle:\n\t\t\t\tif buff.lifecycle[field]:summary[field]=true\n\t\t\tprint(\"PLAY_BUFF \",v,\" \",buff.conditions,\" erase \",summary,\" \",buff.group.get(\"Name\",\"\"),\" \",buff.group.keys())\n\t\t\tread_links(\"B\",v,buff.bonuses)\n\t\tif t==\"StatusEffectID\":\n\t\t\tvar attr:Array=SOURCE_ROWS.related(\"StatusEffectAttr\",\"StatusEffectID\",v)\n\t\t\tfor a:Dictionary in attr:\n\t\t\t\tvar keys:Dictionary={}\n\t\t\t\tfor k:String in a:\n\t\t\t\t\tif (a[k] is float or a[k] is int or a[k] is bool) and a[k]:keys[k]=a[k]\n\t\t\t\tprint(\"PLAY_STATUS \",v,\" \",keys)\n\nfunc probe() -> void:\n\tSOURCE_ROWS.table_metadata(\"BuffClass\")\n\tfor id:int in [70211,70311,70681]:\n\t\tvar buff:Dictionary=UB.describe(id)\n\t\tvar info:Dictionary={}\n\t\tfor k:String in buff.buff_class:\n\t\t\tif (\"Overlap\" in k or \"Level\" in k or \"Buff\" in k or \"Stack\" in k or \"Effect\" in k) and (buff.buff_class[k] is float or buff.buff_class[k] is int or buff.buff_class[k] is bool):\n\t\t\t\tinfo[k]=buff.buff_class[k]\n\t\tprint(\"PLAY_CLASS \",id,\" \",info)\n\tfor path:String in SOURCE_ROWS._metadata:\n\t\tif not path.contains(\"Overlap\") and not path.contains(\"BuffStack\") and not path.contains(\"BuffLevel\") and not path.contains(\"BuffEffect\"):continue\n\t\tvar table:String=path.get_file().get_basename()\n\t\tvar size:int=SOURCE_ROWS.row_count(table)\n\t\tvar first:Dictionary=SOURCE_ROWS.row_at(table,0) if size>0 else {}\n\t\tprint(\"PLAY_TABLE \",table,\" \",size,\" \",first.keys())\n\t\tif size>20000:continue\n\t\tfor record:Dictionary in SOURCE_ROWS.rows(table):\n\t\t\tvar hit:bool=false\n\t\t\tvar fields:Dictionary={}\n\t\t\tfor c:String in record:\n\t\t\t\tvar v:Variant=record[c]\n\t\t\t\tif v is float or v is int:\n\t\t\t\t\tif int(v) in [70211,70311,70681,2441] and (\"Buff\" in c or \"Group\" in c):hit=true\n\t\t\t\t\tif int(v)>0:fields[c]=int(v)\n\t\t\tif not hit:continue\n\t\t\tprint(\"PLAY_BINDING \",table,\" \",fields)\n\t\t\tif fields.has(\"BonusID\"):\n\t\t\t\tvar bonus:Dictionary=SOURCE_ROWS.row(\"Bonus\",fields.BonusID)\n\t\t\t\tprint(\"PLAY_BONUS \",fields.BonusID,\" \",SOURCE_ROWS.row(\"BonusType\",int(bonus.get(\"BonusTypeID\",0))).get(\"Name\"),\" \",bonus.get(\"Value\"))\n\t\t\tif fields.has(\"BuffClassID\") and int(fields.BuffClassID) not in [70211,70311,70681]:\n\t\t\t\tread_links(\"B\",int(fields.BuffClassID),UB.describe(int(fields.BuffClassID)).bonuses)\n\tfor sid:int in [70301,70291]:\n\t\tread_links(\"S\",sid,SPELLS.describe(sid).bonuses)\n\tcheck(true,\"link inspection\")\n"
+(stages['base']/'tests/u_links.gd').write_text(s)
+assert test("base","u_links","MULTI_HIT_SKILLS523_RESULT",[])
