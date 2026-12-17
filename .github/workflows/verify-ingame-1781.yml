@@ -1,11 +1,11 @@
-name: Verify current UI paths on 1781
+name: Verify installed links and actual NPC frame input
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: audit-1781-actions
+  group: audit-1781-links
   cancel-in-progress: false
 jobs:
   review:

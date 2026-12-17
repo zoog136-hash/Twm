@@ -46,39 +46,62 @@ def test(tag,case,marker,args=None,alias=None):
     for line in lines:
         if line.startswith(marker) and 'skip_reason' not in line:
             good=True
+            if marker.startswith("FEATURE_MENU_TOUCH"):
+                print("PLAY menu",json.loads(line.split(" ",1)[1]).get("routes",{}),flush=True)
             if marker.startswith("AUTO_HUNT_PROFILE"):
                 import json as js
                 report=js.loads(line.split(" ",1)[1]).get("report",{})
                 print("PLAY hunt",tag,str(report)[:720],list(report.keys()),flush=True)
-        if line.startswith((marker,'AUTO_ROUTE_BENCH ','PLAY_','BODY_','SCENE_','ERROR:','SCRIPT ERROR')) or '_FAIL' in line:
+        if line.startswith((marker,'AUTO_ROUTE_BENCH ','PLAY_','SHOP_LIST_BENCH ','BODY_','SCENE_','ERROR:','SCRIPT ERROR')) or '_FAIL' in line:
             print('PLAY',tag,name,line[:950],flush=True)
     print('PLAY result',tag,name,good,ok,flush=True)
     return good and ok
+import re, zipfile,collections
+try:
+    data=json.loads(next(pack.rglob('original_ui.json')).read_bytes())
+    for key in ['layout_sources','scenes']:
+        names=[n for n in data.get(key,{}) if isinstance(n,str) and len(n)<140]
+        print("PLAY index",key,len(names),[n for n in names if re.search(r'(WnB|Pad|Joystick|Set_Move|Dismantle|Schedule.*Report|Map_Tab_Dungeon|Move.*Setting|Control_Move)',str(n),re.I)][:32],flush=True)
+    del data
+    imgs=pack/'images/manifest.json'
+    verified={r.get('asset_id') for r in json.loads(imgs.read_bytes()).get('assets',[]) if r.get('status')=='verified_original'} if imgs.is_file() else set()
+    with zipfile.ZipFile(pack/'tables/source.zip') as z:
+        tables=lambda name:json.loads(z.read('content/'+name+'.json'))['rows']
+        items=tables("UIMapSpecialImageInfo")
+        areas={r.get('SpecialImageInfoID') for r in tables("UIMapArea")}
+        keys={r.get('AssetID') for r in items if r.get('ID') in areas}
+        views=tables("AssetView")
+        types={r.get("Id",r.get("ID",r.get("AssetTypeId"))):r.get("Path") for r in tables("AssetType")}
+        rows=[r for r in views if r.get('AssetId') in keys]
+        print("PLAY special",len(items),len(areas),len(keys),len(rows),len(keys&verified),len(verified),collections.Counter(types.get(r.get("AssetTypeId"),r.get("AssetTypeId")) for r in rows).most_common(6),list(items[0]),flush=True)
+        for name,pattern in [('map','wnb|worldmap|flatmap|map.*black|black.*map|map.*white|map.*dungeon|map.*mono'),('pad','virtualpad|padmove|joystick|movepad|padposition|controlpad|pad_move|pad_setting')]:
+            pool=[r for r in views if re.search(pattern,str(r.get("FilePath","")),re.I)]
+            print("PLAY assets",name,len(pool),[(r["AssetId"],r["FilePath"],r["AssetId"] in verified) for r in pool][:14],flush=True)
+        for name in ('UITextData_Korean','SystemMessage_Korean'):
+            if 'content/'+name+'.json' not in z.namelist():continue
+            rows=[str(r.get('ID',r.get('Id'))) for r in tables(name) if re.search('버추얼 패드|가상 패드|패드 위치|평면맵|가상패드|버추얼패드',str(r))]
+            print("PLAY labels",name,len(rows),rows[:28],flush=True)
+except Exception:traceback.print_exc()
 
-stage("base")
-shutil.copyfile('.validation/tools/validation/kent_source.gd',stages['base']/'tests/kent_source.gd')
-for asset in pack.rglob("original_ui.json"):
-    content=asset.read_bytes()
-    print("PLAY UI52",hashlib.sha256(content).hexdigest(),{k:content.count(k.encode()) for k in ['Tab_Dismantle','DismantleBox','Domination']},flush=True)
+pinned["floor"]="114511bbdf63cca89e825c9c331a7d2c453b0c74"
 results={}
-for name,marker in {
-    'merchant_cart_weight_main_test':'MERCHANT_CART_WEIGHT_RESULT',
-    'hero_buyback523_test':'HERO_BUYBACK_RESULT',
-    'world_tree_craft_main_test':'WORLD_TREE_CRAFT_RESULT',
-    'bag_box_quantity_main_test':'BAG_BOX_QUANTITY_RESULT',
-    'shop_bag_openings_main_test':'BAG_BOX_QUANTITY_RESULT',
-    'field_hotspots523_test':'FIELD_HOTSPOTS_RESULT',
-    'kent_source':'KENT_SOURCE_RESULT',
-    'order_equipment_main_test':'ORDER_EQUIPMENT_RESULT',
-
-    'source_inventory_sort_main_test':'SOURCE_INVENTORY_SORT_MAIN_RESULT',
-    'card_gacha_fusion_shortcut_main_test':'GACHA_SHORTCUT_RESULT',
-}.items():
-    try:
-        args=['--retry-pack','--native-retry','--quick'] if name.startswith('card_gacha') else None
-        results[name]=test("base",name,marker,args)
+def attempt(tag,case,marker,args=None):
+    try:results[case]=test(tag,case,marker,args)
     except Exception:
         traceback.print_exc()
-        results[name]=False
+        results[case]=False
+stage("body")
+raw=Path("tests/merchant_cart_weight_main_test.gd").read_text()
+assert raw.count('await _tap(root.get_canvas_transform()*(at+Vector2(0,-28)))')==1
+(stages['body']/'tests/body_edge.gd').write_text(raw.replace('await _tap(root.get_canvas_transform()*(at+Vector2(0,-28)))',"var group: Node=w._aden_play_controller()._town_npc_bodies\n\tif not check(is_instance_valid(group),\"live town rendering\"):return\n\tgroup.set_npc_names_visible(false)\n\tfor i:int in 480:\n\t\tif group.bodies.has(str(npc.id)):break\n\t\tawait process_frame\n\tprint(\"PLAY_BODY_READY \",group.metrics())\n\tif not check(group.bodies.has(str(npc.id)),\"live shopkeeper body loaded\"):return\n\tvar holder:Node=group.bodies[str(npc.id)]\n\tvar preview:Node=holder.get_meta(\"preview\")\n\tvar picker=load(\"res://scripts/input/displayed_body_pick.gd\")\n\tvar pivot: Vector2=holder.get_global_transform_with_canvas().origin\n\tvar edge:=Vector2.INF\n\tvar hits:=0\n\tfor yy:int in range(-250,12):\n\t\tfor xx:int in range(-110,111):\n\t\t\tvar screen_point:=pivot+Vector2(xx+0.5,yy+0.5)\n\t\t\tif picker.preview(preview,screen_point)!=1:continue\n\t\t\thits+=1\n\t\t\tif edge.is_finite() or not group.name_at(screen_point).is_empty() or w.hud.blocks_world_input(screen_point):continue\n\t\t\tif picker.preview(preview,screen_point+Vector2(0,1))==1 and picker.preview(preview,screen_point+Vector2(0,2))==1:edge=screen_point+Vector2(0,2)\n\tprint(\"PLAY_BODY_POINT \",holder.get_meta(\"source523_sprite_id\"),\" \",edge-pivot,\" \",hits)\n\tif not check(edge.is_finite() and hits>0 and group.name_at(edge).is_empty(),\"visible original edge without label\"):return\n\tawait _tap(edge)"))
+attempt("body","body_edge","MERCHANT_CART_WEIGHT_RESULT",["--combined-cart"])
+stage("floor")
+attempt("floor","ground_pickup_shortlist_test","GROUND_PICKUP_SHORTLIST_RESULT")
+attempt("floor","clear_drops_ground_map_main_test","CLEAR_DROPS_MAP_RESULT")
+stage("base")
+attempt("base","schedule_report_main_test","SCHEDULE_PRESETS_MAIN_RESULT",["--check-selected-report"])
+attempt("base","field_status_board_main_test","FIELD_STATUS_BOARD_RESULT")
+attempt("base","feature_menu_touch523_test","FEATURE_MENU_TOUCH_RESULT")
+attempt("base","quickslot_all_items_audit_main_test","QUICKSLOT_ALL_ITEMS_RESULT")
 print('PLAY final',results,flush=True)
 assert all(results.values())
