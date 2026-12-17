@@ -1,11 +1,11 @@
-name: Exercise independent weighted rolls through the full physical stack keypad
+name: Separate owned top grade pack scenarios by stable catalog range
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: drop-pair-1783-91
+  group: drop-pair-1783-92
   cancel-in-progress: false
 jobs:
   review:
