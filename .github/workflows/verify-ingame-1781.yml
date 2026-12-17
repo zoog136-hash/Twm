@@ -1,11 +1,11 @@
-name: Measure unchanged 1785 holder registration and blocked authored props
+name: Replay owned tickets from 1785 through three real craft choices and draw reloads
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: world-inputs-113
+  group: reward-chain-114
   cancel-in-progress: false
 jobs:
   review:
