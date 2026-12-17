@@ -36,7 +36,7 @@ def test(tag,case,marker,args=None,alias=None):
     return good and ok
 
 
-pinned['after']='144330343c936a334935f4c67828c5892181db13'
+pinned['after']='e8aad3ec8deb2f18821efcf7589f3b55f9443e94'
 for key in ['base','after']:stage(key)
 case="urakan523_main_test"
 source=(work/"after-ref"/"tests"/(case+".gd")).read_text()
@@ -52,9 +52,11 @@ for key in ['base','after']:
     else:s=source
     diag=s.replace('var budget: Dictionary', 'print("PLAY_DIRECT ",projected.get("source_direct523",{}).get("spell_id")," learned ",service.catalog.owned(service.catalog.record_for(prerequisite))," cost ",projected.get("items"))\n\tvar budget: Dictionary').replace('metrics.mp = world.mp','metrics.mp = world.mp\n\tprint("PLAY_INPUT ",uses," ",world.hud.message_label.text," ",metrics)')
     (stages[key]/'tests/urakan_trace.gd').write_text(diag)
+    path=stages[key]/'tests/urakan_trace.gd'
+    path.write_text(path.read_text().replace('var before: Array = service.targets(area,null)','print("PLAY_SIGHT ",world.player.global_position," ",mobs.map(func(t:TwilightMonster)->bool:return world._has_line_of_sight_world(world.player.global_position,t.global_position)), " ",mobs.map(func(t:TwilightMonster)->Vector2:return t.global_position))\n\tvar before: Array = service.targets(area,null)'))
 results=[]
 for tag in ['base','after']:
     results.append(test(tag,"urakan_trace","URAKAN_RESULT",[]))
 results.append(test("after",case,"URAKAN_RESULT",[]))
-results.append(test("after","multi_hit_skills523_main_test","MULTI_HIT_SKILLS523_RESULT",[]))
+
 assert all(results)

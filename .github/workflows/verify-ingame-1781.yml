@@ -71,7 +71,7 @@ jobs:
           PYTHONPATH: .validation/tools/validation
         run: |
           python3 -u .review/tools/check.py > "$RUNNER_TEMP/play.log" 2>&1 || {
-            grep -E '^(PAIR_JOB |PLAY |Traceback|  File |ERROR:|SCRIPT ERROR:|[A-Za-z]+Error:)' "$RUNNER_TEMP/play.log" | tail -80 | cut -c1-900
+            grep -E '^(PAIR_JOB |PLAY |Traceback|  File |ERROR:|SCRIPT ERROR:|[A-Za-z]+Error:)' "$RUNNER_TEMP/play.log" | tail -180 | cut -c1-900
             exit 1
           }
           grep -E '^(PAIR_JOB |PLAY |177[89]-|1781-|candidate-)' "$RUNNER_TEMP/play.log" | cut -c1-1100
