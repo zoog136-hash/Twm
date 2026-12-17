@@ -50,68 +50,52 @@ def test(tag,case,marker,args=None,alias=None):
                 import json as js
                 report=js.loads(line.split(" ",1)[1]).get("report",{})
                 print("PLAY hunt",tag,str(report)[:720],list(report.keys()),flush=True)
-        if line.startswith((marker,'AUTO_ROUTE_BENCH ','PLAY_','BODY_','SCENE_','ERROR:','SCRIPT ERROR')) or '_FAIL' in line:
+        if line.startswith((marker,'AUTO_ROUTE_BENCH ','PLAY_','SHOP_LIST_BENCH ','BODY_','SCENE_','ERROR:','SCRIPT ERROR')) or '_FAIL' in line:
             print('PLAY',tag,name,line[:950],flush=True)
     print('PLAY result',tag,name,good,ok,flush=True)
     return good and ok
 
-def inject(path,old,new):
-    src=path.read_text()
-    assert old in src,old
-    path.write_text(src.replace(old,new,1))
-def measure(key):
-    root=stages[key]
-    c=root/'scripts/ui/original_ui'
-    h=root/'scripts/boot/frame_hitch_log.gd'
-    inject(h,'static func detail(operation:', 'static var sample_1781: Dictionary={}\nstatic func detail(operation:')
-    inject(h,'if not _details.has(operation):','if operation.begins_with("card.") or operation.begins_with("ui.") or operation.begins_with("hud."):\n\t\tvar r: Array=sample_1781.get_or_add(operation,[0,0])\n\t\tr[0]+=elapsed\n\t\tr[1]+=1\n\tif not _details.has(operation):')
-    f=c/'sprite_scene.gd'
-    inject(f,'var tree: Dictionary={}\n\tvar scope_key:','var a1781:=Time.get_ticks_usec()\n\tvar tree: Dictionary={}\n\tvar scope_key:')
-    for i,(where,label) in enumerate([('if member in _project_ancestry','scope'),('_validate(tree.get','identity'),('if not problems.is_empty():','validate'),('var root_node: Node2D=_build','textures')]):
-        inject(f,'\n\t'+where,'\n\tFRAME_HITCH.detail("ui.step_'+label+'",a1781)\n\ta1781=Time.get_ticks_usec()\n\t'+where)
-    src=Path('tests/card_gacha_fusion_shortcut_main_test.gd').read_text()
-    src=src.replace('await frames(20)\n\tworld.hud.card_fusion_requested','await frames(20)\n\tEngine.max_fps=0\n\tseed(1781)\n\tworld.hud.card_fusion_requested')
-    src=src.replace('else:await tap(point)','else:await tap_probe(point,category+"-1")').replace('await tap(again)\n\t\t\tawait tap(again)','await tap_probe(again,category+"-2")\n\t\t\tawait tap(again)').replace('await tap(again)\n\t\tawait frames(12)','await tap_probe(again,category+"-3")\n\t\tawait frames(12)')
-    src=src.replace('seed(1781)','seed(1781)\n\tworld.source_shop.inventory_tickets.random.seed=1781\n\tprobe_world=world')
-    src=src.replace('print("BAG_LAST "', 'print("PLAY_SAVED ",category," ",world.source_shop.inventory_tickets.random.state," ",int(world.inventory.get("다이아",0))-diamond)\n\t\tprint("BAG_LAST "')
-    src+="""
-var probe_world: Node
-const PROBE=preload("res://scripts/boot/frame_hitch_log.gd")
-func tap_probe(at: Vector2, label: String) -> void:
-    PROBE.sample_1781.clear()
-    var t:=Time.get_ticks_usec()
-    var spans: Array=[]
-    touch(at,true)
-    await process_frame
-    spans.append(Time.get_ticks_usec()-t)
-    t=Time.get_ticks_usec()
-    touch(at,false)
-    for ix: int in 6:
-        await process_frame
-        spans.append(Time.get_ticks_usec()-t)
-        t=Time.get_ticks_usec()
-    var summary: Dictionary={}
-    for k: String in PROBE.sample_1781:
-        if k.begins_with("ui.window_") or k.begins_with("ui.step_") or k.begins_with("card.ticket_") or k in ["ui.scene_record_read","ui.scene_scope","hud.publish_stats"]:
-            summary[k.get_slice(".",1)]=PROBE.sample_1781[k]
-    var view: RefCounted=probe_world.hud.original_main_ui_controller.feature_window("card_gacha_result")
-    if view!=null and view.is_open():
-        var ids: Array=[]
-        for card: Dictionary in view.results:ids.append(str(card.get("id",card.get("name",""))))
-        print("PLAY_DEAL ",label," ",ids.size()," ",str(ids).sha256_text().left(16)," ",probe_world.source_shop.inventory_tickets.random.state)
-    print("PLAY_CARD ",label," ",spans," ",JSON.stringify(summary))
-""".replace("    ","\t")
-    (root/'tests/ticket_1781.gd').write_text(src)
-    return test(key,"ticket_1781","GACHA_SHORTCUT_RESULT",["--retry-pack","--native-retry","--quick"])
-
-pinned["playback"]="b74721b6efab94f733bb9f6ed9bb8b2b0f0b904c"
+pinned['final']='23a1a1feda0563c8969c159da07da11d3c565af0'
 results={}
-for key in ["base","playback"]:
+def attempt(tag,case,marker,args=None,alias=None):
+    try:results[tag+'-'+(alias or case)]=test(tag,case,marker,args,alias)
+    except Exception:
+        traceback.print_exc()
+        results[tag+'-'+(alias or case)]=False
+
+source=Path("tests/field_hotspot_landing_main_test.gd").read_text()
+source=source.replace('for area: Array in regions:', 'var chosen: Array=regions[4]\n\tif int(chosen[0])!=258882:return\n\tfor area: Array in [chosen]:')
+source=source.replace('move_to(location.position)','world.rng.seed=1781\n\tmove_to(location.position)')
+source=source.replace('for actor: Node in actors:', 'var points: Array=actors.map(func(a):return a.global_position)\n\tfor actor: Node in actors:')
+source=source.replace('var refilled:=await fill(slots,expected)', '''var refilled: int=-1
+    var initial: Vector2=location.position
+    for test_i: int in 4:
+        var visible:=0
+        var static_ok:=0
+        var active_ok:=0
+        for point: Vector2 in points:
+            if pop._source_visible(point):visible+=1
+            if field.walkable(point):static_ok+=1
+            if not field.is_safe(point) and field.walkable(point):active_ok+=1
+        var status: Array=[]
+        for s: Dictionary in slots:status.append([s.get("remaining"),s.get("spawn_failures",0),pop.pending_spawn_ids.has(s.slot_id),pop._parked.has(s.slot_id),s.get("patch523_spawn_hold","")])
+        print("PLAY_CHECK ",test_i," ",id," observer ",world.player.global_position-initial," camera ",world.player.camera.get_screen_center_position()-initial," visible ",visible," walkable ",static_ok," legal ",active_ok," active ",pop._zone_active(slots[0].region)," on_screen ",slots[0].region.get("respawn_on_screen")," rows ",status)
+        if test_i>0:
+            var offset_probe: Vector2=[Vector2.ZERO,Vector2.DOWN*880,Vector2.LEFT*1100,Vector2.RIGHT*1152][test_i]
+            var another: Dictionary=field.nearest_clear_point(initial+offset_probe,12,func(p: Vector2)->bool:return not field.is_safe(p) and field.source_spawn_active(slots[0].region,p))
+            if not another.get("ok",false) or not await world.prepare_map_point(another.position):continue
+            move_to(another.position)
+            await process_frame
+        refilled=await fill(slots,expected)
+        if refilled!=-1:
+            print("PLAY_REACHED ",test_i," ",world.player.global_position-initial," frames ",refilled)
+            break'''.replace("    ","\t"))
+source=source.replace("func fill(slots: Array, count: int)", "func fill(slots: Array, count: int, deadline: int=120000)").replace("previous-began<120000","previous-began<deadline").replace("refilled=await fill(slots,expected)","refilled=await fill(slots,expected,120000 if test_i==0 else 30000)")
+for key in ['base','final']:
     stage(key)
-    if key=="playback":
-        results["timeline"]=test(key,"source_ui_timeline_selection_test","SOURCE_UI_TIMELINE_SELECTION_RESULT",[])
-        results["ticket"]=test(key,"source523_ticket_hud_publish_test","SOURCE523_TICKET_HUD_PUBLISH_RESULT",[])
-        results["retained"]=test(key,"card_gacha_fusion_shortcut_main_test","GACHA_SHORTCUT_RESULT",["--retry-pack","--native-retry","--quick","--block-retry"])
-    results[key]=measure(key)
-print("PLAY final",results,flush=True)
+    shutil.copyfile('.review/tools/pace.gd',stages[key]/'tests/pace.gd')
+    attempt(key,"pace","PLAY_DONE",[])
+    (stages[key]/"tests/site_258882.gd").write_text(source)
+    attempt(key,"site_258882","HUNT_LIVE_RESULT",["--live-hunt"])
+print('PLAY final',results,flush=True)
 assert all(results.values())

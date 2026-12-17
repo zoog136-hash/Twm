@@ -1,11 +1,11 @@
-name: Replay 1781 ticket draws and original scene validation
+name: Check active field, spawn visibility and playback pacing on 1781
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: audit-1781-reels
+  group: audit-1781-visibility
   cancel-in-progress: false
 jobs:
   review:
