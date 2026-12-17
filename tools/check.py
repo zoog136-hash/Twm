@@ -46,8 +46,6 @@ def test(tag,case,marker,args=None,alias=None):
     for line in lines:
         if line.startswith(marker) and 'skip_reason' not in line:
             good=True
-            if marker.startswith("FEATURE_MENU_TOUCH"):
-                print("PLAY menu",json.loads(line.split(" ",1)[1]).get("routes",{}),flush=True)
             if marker.startswith("AUTO_HUNT_PROFILE"):
                 import json as js
                 report=js.loads(line.split(" ",1)[1]).get("report",{})
@@ -56,52 +54,26 @@ def test(tag,case,marker,args=None,alias=None):
             print('PLAY',tag,name,line[:950],flush=True)
     print('PLAY result',tag,name,good,ok,flush=True)
     return good and ok
-import re, zipfile,collections
-try:
-    data=json.loads(next(pack.rglob('original_ui.json')).read_bytes())
-    for key in ['layout_sources','scenes']:
-        names=[n for n in data.get(key,{}) if isinstance(n,str) and len(n)<140]
-        print("PLAY index",key,len(names),[n for n in names if re.search(r'(WnB|Pad|Joystick|Set_Move|Dismantle|Schedule.*Report|Map_Tab_Dungeon|Move.*Setting|Control_Move)',str(n),re.I)][:32],flush=True)
-    del data
-    imgs=pack/'images/manifest.json'
-    verified={r.get('asset_id') for r in json.loads(imgs.read_bytes()).get('assets',[]) if r.get('status')=='verified_original'} if imgs.is_file() else set()
-    with zipfile.ZipFile(pack/'tables/source.zip') as z:
-        tables=lambda name:json.loads(z.read('content/'+name+'.json'))['rows']
-        items=tables("UIMapSpecialImageInfo")
-        areas={r.get('SpecialImageInfoID') for r in tables("UIMapArea")}
-        keys={r.get('AssetID') for r in items if r.get('ID') in areas}
-        views=tables("AssetView")
-        types={r.get("Id",r.get("ID",r.get("AssetTypeId"))):r.get("Path") for r in tables("AssetType")}
-        rows=[r for r in views if r.get('AssetId') in keys]
-        print("PLAY special",len(items),len(areas),len(keys),len(rows),len(keys&verified),len(verified),collections.Counter(types.get(r.get("AssetTypeId"),r.get("AssetTypeId")) for r in rows).most_common(6),list(items[0]),flush=True)
-        for name,pattern in [('map','wnb|worldmap|flatmap|map.*black|black.*map|map.*white|map.*dungeon|map.*mono'),('pad','virtualpad|padmove|joystick|movepad|padposition|controlpad|pad_move|pad_setting')]:
-            pool=[r for r in views if re.search(pattern,str(r.get("FilePath","")),re.I)]
-            print("PLAY assets",name,len(pool),[(r["AssetId"],r["FilePath"],r["AssetId"] in verified) for r in pool][:14],flush=True)
-        for name in ('UITextData_Korean','SystemMessage_Korean'):
-            if 'content/'+name+'.json' not in z.namelist():continue
-            rows=[str(r.get('ID',r.get('Id'))) for r in tables(name) if re.search('버추얼 패드|가상 패드|패드 위치|평면맵|가상패드|버추얼패드',str(r))]
-            print("PLAY labels",name,len(rows),rows[:28],flush=True)
-except Exception:traceback.print_exc()
 
-pinned["floor"]="114511bbdf63cca89e825c9c331a7d2c453b0c74"
+pinned['final']='23a1a1feda0563c8969c159da07da11d3c565af0'
 results={}
-def attempt(tag,case,marker,args=None):
-    try:results[case]=test(tag,case,marker,args)
+def attempt(tag,case,marker,args=None,alias=None):
+    try:results[tag+'-'+(alias or case)]=test(tag,case,marker,args,alias)
     except Exception:
         traceback.print_exc()
-        results[case]=False
-stage("body")
-raw=Path("tests/merchant_cart_weight_main_test.gd").read_text()
-assert raw.count('await _tap(root.get_canvas_transform()*(at+Vector2(0,-28)))')==1
-(stages['body']/'tests/body_edge.gd').write_text(raw.replace('await _tap(root.get_canvas_transform()*(at+Vector2(0,-28)))',"var group: Node=w._aden_play_controller()._town_npc_bodies\n\tif not check(is_instance_valid(group),\"live town rendering\"):return\n\tgroup.set_npc_names_visible(false)\n\tfor i:int in 480:\n\t\tif group.bodies.has(str(npc.id)):break\n\t\tawait process_frame\n\tprint(\"PLAY_BODY_READY \",group.metrics())\n\tif not check(group.bodies.has(str(npc.id)),\"live shopkeeper body loaded\"):return\n\tvar holder:Node=group.bodies[str(npc.id)]\n\tvar preview:Node=holder.get_meta(\"preview\")\n\tvar picker=load(\"res://scripts/input/displayed_body_pick.gd\")\n\tvar pivot: Vector2=holder.get_global_transform_with_canvas().origin\n\tvar edge:=Vector2.INF\n\tvar hits:=0\n\tfor yy:int in range(-250,12):\n\t\tfor xx:int in range(-110,111):\n\t\t\tvar screen_point:=pivot+Vector2(xx+0.5,yy+0.5)\n\t\t\tif picker.preview(preview,screen_point)!=1:continue\n\t\t\thits+=1\n\t\t\tif edge.is_finite() or not group.name_at(screen_point).is_empty() or w.hud.blocks_world_input(screen_point):continue\n\t\t\tif picker.preview(preview,screen_point+Vector2(0,1))==1 and picker.preview(preview,screen_point+Vector2(0,2))==1:edge=screen_point+Vector2(0,2)\n\tprint(\"PLAY_BODY_POINT \",holder.get_meta(\"source523_sprite_id\"),\" \",edge-pivot,\" \",hits)\n\tif not check(edge.is_finite() and hits>0 and group.name_at(edge).is_empty(),\"visible original edge without label\"):return\n\tawait _tap(edge)"))
-attempt("body","body_edge","MERCHANT_CART_WEIGHT_RESULT",["--combined-cart"])
-stage("floor")
-attempt("floor","ground_pickup_shortlist_test","GROUND_PICKUP_SHORTLIST_RESULT")
-attempt("floor","clear_drops_ground_map_main_test","CLEAR_DROPS_MAP_RESULT")
-stage("base")
-attempt("base","schedule_report_main_test","SCHEDULE_PRESETS_MAIN_RESULT",["--check-selected-report"])
-attempt("base","field_status_board_main_test","FIELD_STATUS_BOARD_RESULT")
-attempt("base","feature_menu_touch523_test","FEATURE_MENU_TOUCH_RESULT")
-attempt("base","quickslot_all_items_audit_main_test","QUICKSLOT_ALL_ITEMS_RESULT")
+        results[tag+'-'+(alias or case)]=False
+for key in ['base','final']:
+    stage(key)
+    shutil.copyfile('.review/tools/uncap.gd',stages[key]/'tests/uncap.gd')
+    attempt(key,"uncap","PLAY_DONE")
+attempt("final","ground_pickup_shortlist_test","GROUND_PICKUP_SHORTLIST_RESULT")
+source=Path("tests/field_hotspot_landing_main_test.gd").read_text()
+for i in range(1,5):
+    src=source.replace('for area: Array in regions:',f'var chosen: Array=regions[{i}]\n\tprint("PLAY_SITE ",chosen)\n\tfor area: Array in [chosen]:')
+    src=src.replace('expected==5 and actors.size()==expected','expected==int(chosen[1])+int(chosen[2]) and int(chosen[2]) in [4,5] and actors.size()==expected')
+    assert src!=source and 'chosen' in src
+    file='site_'+str(i)
+    (stages['final']/'tests'/(file+'.gd')).write_text(src)
+    attempt('final',file,'HUNT_LIVE_RESULT',['--live-hunt'])
 print('PLAY final',results,flush=True)
 assert all(results.values())
