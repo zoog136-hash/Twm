@@ -1,11 +1,11 @@
-name: Compare full visible result and retry intervals on original Main
+name: Verify unchanged slot budget and backoff at both observer distances
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: audit-1781-settle
+  group: audit-1781-recovery
   cancel-in-progress: false
 jobs:
   review:
