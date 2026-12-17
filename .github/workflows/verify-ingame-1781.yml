@@ -1,11 +1,11 @@
-name: Compare sliced original item joins on the same 21 kinds
+name: Compare exact branch in regular Aden and five actor spawns
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: drop-pair-1783-56
+  group: drop-pair-1783-57
   cancel-in-progress: false
 jobs:
   review:
