@@ -1,11 +1,11 @@
-name: Check gameplay on installed 1781 inputs
+name: Paired 1781 hunting and ground interaction replay
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: audit-1781
+  group: audit-1781-play
   cancel-in-progress: false
 jobs:
   review:
