@@ -1,11 +1,11 @@
-name: Verify the award texture against independent Cocos conversion for all six seeds
+name: Review current Aden purchase, sale, selection, crafting, order, chaos, inventory and Kent flows
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: check-37841
+  group: check-1783-paths
   cancel-in-progress: false
 jobs:
   review:
