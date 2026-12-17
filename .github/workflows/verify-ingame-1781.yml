@@ -1,11 +1,11 @@
-name: Validate private delta reconstruction against signed 1787 and approved installation
+name: Replay ticket crafting and three timed choices across a private verified 1787 upgrade
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: delta-1847-private-1787
+  group: delta-1847-upgrade-1787
   cancel-in-progress: false
 jobs:
   review:
