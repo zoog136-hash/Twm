@@ -1,11 +1,11 @@
-name: Interrupt original Aden preparation with a live first kill
+name: Verify event timings on real inventory and retry activations
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: drop-pair-1783-59
+  group: drop-pair-1783-60
   cancel-in-progress: false
 jobs:
   review:
