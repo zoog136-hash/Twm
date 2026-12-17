@@ -1,7 +1,7 @@
 import subprocess, os, sys, json, hashlib, traceback, shutil
 from pathlib import Path
 from replay_523 import stage, engine, stages, work, temp, pack, pinned, launch, cli
-pinned['base']='a5006d1e50730011a0143b1f669c74cfad3d78dc'
+pinned['base']='5be8ecf3832270adfdb0e6a0aadf63e779842061'
 
 def test(tag,case,marker,args=None,alias=None):
     root=stages[tag]
@@ -36,83 +36,17 @@ def test(tag,case,marker,args=None,alias=None):
     return good and ok
 
 
-def probe_idle(project,forced):
-    gp=project/"scripts/loot/patch523_monster_drops.gd"
-    d=gp.read_text()
-    a=d.index("static func warm_item_step(")
-    d=d[:a]+'''static var stats50:Dictionary={}
-static var on50:=false
-static var peak50:Array=[]
-static var count50:=0
-static var total50:=0
-static var singles50:=0
-static func record50(k:String,t:int) -> void:
-	if on50:stats50[k]=int(stats50.get(k,0))+Time.get_ticks_usec()-t
-static func took50(item_id:int,t:int,done:bool) -> void:
-	on50=false
-	var elapsed:=Time.get_ticks_usec()-t
-	count50+=1
-	total50+=elapsed
-	if done:singles50+=1
-	if peak50.size()<15 or elapsed>int(peak50[-1][0]):
-		peak50.append([elapsed,item_id,done,stats50])
-		peak50.sort_custom(func(x,y):return x[0]>y[0])
-		if peak50.size()>15:peak50.pop_back()
-static func report50() -> void:
-	print("PLAY_IDLE ",count50," ",total50," ",singles50)
-	for v: Array in peak50:print("PLAY_PEAK ",JSON.stringify(v))
-
-'''+d[a:]
-    for name,args in [('warm_item_step','item_id,budget_usec'),('_current_raw_definition','reference,native_only'),('_current_host_condition_admission','detail'),('_describe_item','item_id,native_only'),('_current_item_entry','item_id'),('graph_evidence_step','gacha_craft_id,budget_usec')]:
-        start=d.index('static func '+name+'(')
-        sig=d[start:d.index('\n',start)]
-        suffix=sig.split('-> ')[-1][:-1]
-        startop=('on50=true\n\tstats50={}\n\t' if name=='warm_item_step' else '')
-        endop=('took50(item_id,clock50,res50)' if name=='warm_item_step' else 'record50("'+name+'",clock50)')
-        mid='\n\t'+startop+'var clock50:=Time.get_ticks_usec()\n\tvar res50:'+suffix+'=_probe'+name+'('+args+')\n\t'+endop+'\n\treturn res50\n\n'
-        d=d.replace(sig,sig+mid+sig.replace('func '+name,'func _probe'+name))
-    d=d.replace('var ids: Array = reader.call("gacha_craft_ids",','var clock51:=Time.get_ticks_usec()\n\t\tvar ids: Array = reader.call("gacha_craft_ids",').replace('if ids.is_empty():\n\t\t\twarm_item','record50("discover",clock51)\n\t\tif ids.is_empty():\n\t\t\twarm_item')
-    gp.write_text(d)
-    field=project/"scripts/maps/field_population.gd"
-    f=field.read_text()
-    if forced:f=f.replace('if FRAME_HITCH.now() - started >= DROP_PREWARM_LOADING_USEC:','if FRAME_HITCH.now() - started >= 0:')
-    field.write_text(f)
-    text=Path('tests/field_hotspot_landing_main_test.gd').read_text()
-    body='''	const D=preload("res://scripts/loot/patch523_monster_drops.gd")
-	var p50:Node=world.field_population
-	print("PLAY_LIVE_QUEUE ",p50._idle_drop_queue.size()," ",p50._preadmit_records.size())
-	D._current_documents.clear()
-	D._roll_memo.clear()
-	D._definition_lru.clear()
-	D._definition_ids.clear()
-	p50._idle_drop_queue.clear()
-	p50._idle_ground_queue.clear()
-	p50._idle_ground_seen.clear()
-	var cat50=world.patch523_npc_spells.catalog
-	var visited50: Dictionary={}
-	for spot50: Vector2 in [world.player.global_position,field.coordinates.to_world(Vector2(33267,32414)),field.coordinates.to_world(Vector2(33440,32789))]:
-		p50._preadmit_active_kinds(spot50)
-		for nm50: String in p50._preadmit_records:
-			if visited50.has(nm50):continue
-			visited50[nm50]=true
-			p50._queue_idle_drop(p50._preadmit_records[nm50],{},cat50)
-	check(p50._idle_drop_queue.size()>0,"actual queued items")
-	print("PLAY_RECORDED ",visited50.size())
-	var spans:Array=[]
-	print("PLAY_ENTER ",p50.last_drop_prewarm," ",p50._idle_drop_queue.size())
-	var state50:int=world.rng.state
-	while not p50._idle_drop_queue.is_empty() and spans.size()<30000:
-		var instant:=Time.get_ticks_usec()
-		p50._idle_prewarm_step()
-		spans.append(Time.get_ticks_usec()-instant)
-		if spans.size()%50==0:await process_frame
-	spans.sort()
-	print("PLAY_STEPS ",spans.size()," ",spans.slice(-10)," ",world.rng.state==state50)
-	D.report50()
-'''
-    text=text.replace('\tvar holds: Array=[]',body+'\tvar holds: Array=[]')
-    (project/'tests/replay50.gd').write_text(text)
 stage("base")
-probe_idle(stages['base'],True)
-ok=test('base','replay50','HUNT_LIVE_RESULT',['--live-hunt'])
-assert ok
+case="card_gacha_fusion_shortcut_main_test"
+def supply(name):
+    path=stages["base"]/("tests/"+name+".gd")
+    if not path.is_file():shutil.copyfile(work/"base-ref"/("tests/"+name+".gd"),path)
+    return path
+supply("card_gacha_pack_flip_test")
+result=[]
+result.append(test("base",case,"GACHA_SHORTCUT_RESULT",["--retry-pack","--native-retry","--quick"]))
+result.append(test("base","card_gacha_pack_flip_test","CARD_GACHA_FLIP_RESULT",[]))
+result.append(test("base","source523_ticket_hud_publish_test","SOURCE523_TICKET_HUD_PUBLISH_RESULT",[]))
+result.append(test("base",case,"GACHA_SHORTCUT_RESULT",["--retry-pack","--native-retry","--quick","--block-retry"],"writing"))
+print("PAIR_JOB RESULTS",result,flush=True)
+assert all(result)

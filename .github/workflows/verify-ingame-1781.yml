@@ -1,11 +1,11 @@
-name: Replay the live Aden idle queue after actual field regions have admitted actors
+name: Verify the real RGB8 skill award and random draws on the final inventory checks
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: drop-actor-1783
+  group: skill-original-pixel
   cancel-in-progress: false
 jobs:
   review:
