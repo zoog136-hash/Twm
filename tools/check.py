@@ -62,11 +62,36 @@ def measure(key):
     src=src.replace('else:await tap(point)','else:await tap_probe(point,category+"-1")').replace('await tap(again)\n\t\t\tawait tap(again)','await tap_probe(again,category+"-2")\n\t\t\tawait tap(again)').replace('await tap(again)\n\t\tawait frames(12)','await tap_probe(again,category+"-3")\n\t\tawait frames(12)')
     src=src.replace('seed(1781)','seed(1781)\n\tworld.source_shop.inventory_tickets.random.seed=1781\n\tprobe_world=world')
     src=src.replace('print("BAG_LAST "', 'print("PLAY_SAVED ",category," ",world.source_shop.inventory_tickets.random.state," ",int(world.inventory.get("다이아",0))-diamond)\n\t\tprint("BAG_LAST "')
+    src=src.replace('await settled(window)','await observed_settle(window)')
     src+="""
+var label_1781: String
+var stamp_1781: int
+var began_1781: int
+var samples_1781: Array=[]
+func observe_frame() -> void:
+    var instant:=Time.get_ticks_usec()
+    samples_1781.append(instant-stamp_1781)
+    stamp_1781=instant
+func observed_settle(window: RefCounted) -> bool:
+    var settled_ok:=await settled(window)
+    if process_frame.is_connected(observe_frame):process_frame.disconnect(observe_frame)
+    var elapsed:=Time.get_ticks_usec()-began_1781
+    var visible: bool=window.is_open() and window._scene.is_visible_in_tree() and window.page_open() and window._pending_faces.is_empty()
+    var n:=samples_1781.size()
+    if n>0:
+        samples_1781.sort()
+        print("PLAY_SETTLED ",label_1781," ",JSON.stringify({"visible":visible,"done":settled_ok,"duration":elapsed,"n":n,"p95":samples_1781[ceili(n*0.95)-1],"max":samples_1781[-1],"gt16":samples_1781.filter(func(a):return a>16000).size(),"gt50":samples_1781.filter(func(a):return a>50000).size()}))
+    return settled_ok and visible
+
 var probe_world: Node
 const PROBE=preload("res://scripts/boot/frame_hitch_log.gd")
 func tap_probe(at: Vector2, label: String) -> void:
     PROBE._details.clear()
+    samples_1781.clear()
+    stamp_1781=Time.get_ticks_usec()
+    began_1781=stamp_1781
+    label_1781=label
+    process_frame.connect(observe_frame)
     var t:=Time.get_ticks_usec()
     var spans: Array=[]
     touch(at,true)
@@ -96,15 +121,61 @@ func tap_probe(at: Vector2, label: String) -> void:
     (root/'tests/ticket_1781.gd').write_text(src)
     return test(key,"ticket_1781","GACHA_SHORTCUT_RESULT",["--retry-pack","--native-retry","--quick"])
 
+
+def scroll_test():
+    results=[]
+    def probe(source,key,marker):
+        (stages['base']/'tests'/(key+'.gd')).write_text(source)
+        results.append(test("base",key,marker,[]))
+    quick=Path("tests/quickslot_bag_parity523_main_test.gd").read_text()
+    quick=quick[:quick.index("\tfor case: Array in CASES:",quick.index("func runtime()"))]+'''
+    var grant: Array=[{"item_class_id":3192,"amount":1,"bless_raw":1,"enchant":0},{"item_class_id":6401,"amount":2,"bless_raw":1,"enchant":0}]
+    if not check(preload("res://scripts/loot/patch523_item_inventory.gd").commit(w,grant,{"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"}),"supply"):return
+    var key: String=""
+    for uid: String in w.item_instances:
+        var rec: Dictionary=w.item_instances[uid]
+        if int(rec.get("record",{}).get("source_item_class_id",0))==6401:
+            key=str(rec.name)+"@@@"+uid
+    if not check(not key.is_empty(),"physical reference"):return
+    w._update_hud()
+    hud.refresh_inventory(w.inventory)
+    await frames(5)
+    var p:=await slot_point(key)
+    if not check(p.is_finite(),"physical target in bag"):return
+    var name:=key.get_slice("@@@",0)
+    var initial: int=w.inventory.get(name,0)
+    await tap(p)
+    await tap(p)
+    var page: String=hud.active_section
+    var scroll: String=hud.enhancement_scroll_name
+    print("PLAY_SCROLL bag ",page," ",scroll==key," ",initial," ",hud.message_label.text)
+    check(page=="enhance" and not scroll.is_empty() and w.inventory.get(name,0)==initial,"bag target screen")
+    hud._close_workspace()
+    await frames()
+    var registered: Dictionary=await drag_to_quick(name,6)
+    print("PLAY_DRAG ",registered.get("error","")," ",registered.get("ok",false)," ",registered.get("slot",-1)," ",registered.get("message","")," ",hud.active_section," ",hud.original_inventory_is_open())
+    if not registered.get("ok",false):
+        w._on_quickslot_assignment_requested(hud.quickslot_index(6),"item",key)
+        print("PLAY_DIRECT ",str(w.quickslots[hud.quickslot_index(6)]).length()," ",hud.message_label.text)
+        check(false,"actual drag failed even if direct call succeeds")
+    if hud.original_inventory_is_open():hud.toggle_inventory()
+    await frames()
+    var bar: Control=hud.original_quickslot_control(6)
+    await tap(bar.get_global_transform_with_canvas()*(bar.size*0.5))
+    print("PLAY_SCROLL tap ",hud.active_section," ",hud.enhancement_scroll_name==scroll," ",w.inventory.get(name,0)," ",hud.message_label.text)
+    check(hud.active_section==page and hud.enhancement_scroll_name==scroll and w.inventory.get(name,0)==initial,"same owner from actual quickslot")
+    w.queue_free()
+    await frames()
+    restore_user("user://")
+'''.replace('    ','\t')+quick[quick.index('func run() -> void:'):]
+    probe(quick,"current_scroll","QUICKSLOT_BAG_PARITY_RESULT")
+    return all(results)
+
 pinned["playback"]="37889e6f202be1fcaadc466c2c649cd00e6fde99"
 results={}
 for key in ["base","playback"]:
     stage(key)
-    if key=="playback":
-        results["staging"]=test(key,"original_ui_stage_scene_reads_test","ORIGINAL_UI_STAGE_SCENE_READS_RESULT",[])
-        results["timeline"]=test(key,"source_ui_timeline_selection_test","SOURCE_UI_TIMELINE_SELECTION_RESULT",[])
-        results["ticket"]=test(key,"source523_ticket_hud_publish_test","SOURCE523_TICKET_HUD_PUBLISH_RESULT",[])
-        results["retained"]=test(key,"card_gacha_fusion_shortcut_main_test","GACHA_SHORTCUT_RESULT",["--retry-pack","--native-retry","--quick","--block-retry"])
     results[key]=measure(key)
+    if key=="base":results["scroll"]=scroll_test()
 print("PLAY final",results,flush=True)
 assert all(results.values())
