@@ -1,11 +1,11 @@
-name: Verify event timings on real inventory and retry activations
+name: Compare real next frame interruptions with naturally resident definitions
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: drop-pair-1783-60
+  group: drop-pair-1783-61
   cancel-in-progress: false
 jobs:
   review:
