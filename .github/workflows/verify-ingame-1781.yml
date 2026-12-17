@@ -1,4 +1,4 @@
-name: Find virtual pad parents, text cues and art availability
+name: Match virtual pad scene and installed map files
 on:
   push:
     branches: [validation/1781-ingame-review]
@@ -47,5 +47,5 @@ jobs:
 
           fetch_part 866739898 e9bb9c743765f58898da6ee968865b0509b61ae07f1918e2edc9239574279347 1
           fetch_part 866739900 bfdd46b56adc153706099719200f2adb10315ba12c668501c3ed1af38ec8826d 3
-          fetch_part 866739892 2cf529c7b0bad8529a17ab3b49368707558f8fbfccbfd5206aa5355cb0d13083 2
+
 
