@@ -1,11 +1,11 @@
-name: Profile large selections and split weighted inventory input with AUTO
+name: Verify public feed and physical PCK against reviewed startup and Android APK
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: private-box-118
+  group: read-public-ota
   cancel-in-progress: false
 jobs:
   review:
@@ -18,60 +18,22 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: zoog136-hash/-
-          ref: b1d084aedf3944037bc7b2179fec0a58b9d53a64
+          ref: 45634a7639d3c73abcea4bb9a49dc2b0d307f8a8
           persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          repository: zoog136-hash/-
-          ref: 78225fa1aefcb02c3e7bf4600d685a0c1712d854
-          path: .validation
-          persist-credentials: false
-          sparse-checkout: tools/validation
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          path: .review
-      - name: Read six pinned game parts and approved A2
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Download the published bytes and verify the exact reviewed commit
         shell: bash
         run: |
           set -euo pipefail
-          fetch_part() {
-            local out="$RUNNER_TEMP/input-$3.zip"
-            for attempt in 1 2 3; do
-              if gh api "repos/zoog136-hash/twm/releases/assets/$1" -H 'Accept: application/octet-stream' > "$out" && echo "$2  $out" | sha256sum --check --status; then return 0; fi
-              sleep 10
-            done
-            return 1
-          }
-          fetch_part 866739898 e9bb9c743765f58898da6ee968865b0509b61ae07f1918e2edc9239574279347 1
-          fetch_part 866739892 2cf529c7b0bad8529a17ab3b49368707558f8fbfccbfd5206aa5355cb0d13083 2
-          fetch_part 866739900 bfdd46b56adc153706099719200f2adb10315ba12c668501c3ed1af38ec8826d 3
-          fetch_part 866739896 4043d1d363356e5d6112ba9ea400a7d1a277dfcf1aa87b7556cac72d74c072f8 4
-          fetch_part 866739903 e310914c9aba284b5250dcb9b9bdd1c70510c972ca13c5cfc4bc39956b5ae2a6 5
-          fetch_part 866753761 21e42d4b4afcc6413060ebe085ddb8d0a4ee9e1126c57433414fa9db9a05931e 6
-          fetch_part 868082578 aec16e19eafaca02e08ac4d261022074c46cf00e28feffe696469d0d52f7e1fe 7
-      - name: Check every private member before cold reads
-        run: python3 .validation/tools/validation/game_inputs.py
-      - name: Install pinned Godot
-        shell: bash
-        run: |
-          set -euo pipefail
-          curl -L --fail --retry 2 -o "$RUNNER_TEMP/godot.zip" https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
-          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
-          chmod +x "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
-      - name: Validate installed map and resource paths
-        run: |
-          python3 tools/check_no_legacy_resources.py --root .
-          python3 tools/ci_core_map_pack.py --output "$RUNNER_TEMP/core-source-pack"
-      - name: Exercise independent game paths
-        env:
-          TWILIGHT_SOURCE_MAP_PACK: ${{ runner.temp }}/core-source-pack
-          PYTHONPATH: .validation/tools/validation
-        run: |
-          python3 -u .review/tools/check.py > "$RUNNER_TEMP/play.log" 2>&1 || {
-            grep -E '^(PAIR_JOB |PLAY |Traceback|  File |ERROR:|SCRIPT ERROR:|[A-Za-z]+Error:)' "$RUNNER_TEMP/play.log" | tail -180 | cut -c1-900
-            exit 1
-          }
-          grep -E '^(PAIR_JOB |PLAY |177[89]-|1781-|candidate-)' "$RUNNER_TEMP/play.log" | cut -c1-1100
+          base="https://github.com/zoog136-hash/-/releases/download/playtest-latest"
+          dst="$RUNNER_TEMP"
+          for delay in 0 4 10 20 30; do
+            sleep "$delay"
+            if curl -fsSL --max-time 45 --max-filesize 16384 -H 'Cache-Control: no-cache' -o "$dst/update.json" "$base/update.json" && jq -e '.commit=="45634a7639d3c73abcea4bb9a49dc2b0d307f8a8" and .sealed==true' "$dst/update.json"; then break; fi
+          done
+          jq -e '.commit=="45634a7639d3c73abcea4bb9a49dc2b0d307f8a8" and .sealed==true and (.file | test("^twilight-update-[0-9]+[.]pck$"))' "$dst/update.json"
+          name=$(jq -r .file "$dst/update.json")
+          curl -fsSL --retry 4 -o "$dst/game.pck" "$base/$name"
+          curl -fsSL --retry 4 -o "$dst/game.apk" "$base/TWILIGHT.apk"
+          python3 tools/android/replay_published_startup.py verify-publication --update "$dst/game.pck" --feed "$dst/update.json" --commit 45634a7639d3c73abcea4bb9a49dc2b0d307f8a8 --base-url "$base" --apk "$dst/game.apk"
+          sha256sum "$dst/game.pck" "$dst/game.apk" "$dst/update.json"
+          jq -c '{version_name,version_code,commit,size,sha256,sealed,compat_key,new_apk_line}' "$dst/update.json"
