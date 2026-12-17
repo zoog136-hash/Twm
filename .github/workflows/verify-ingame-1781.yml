@@ -1,11 +1,11 @@
-name: Match virtual pad scene and installed map files
+name: Measure physical card reveals on 1781
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: audit-1781-scenes
+  group: audit-1781-tickets
   cancel-in-progress: false
 jobs:
   review:
@@ -31,21 +31,75 @@ jobs:
         with:
           persist-credentials: false
           path: .review
-      - name: Read pinned game manifests
+      - name: Read signed 1781 APK
         env:
           GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/zoog136-hash/-/releases/assets/894015171 -H 'Accept: application/octet-stream' > "$RUNNER_TEMP/1781.apk"
+          echo "519526cd5124aa478f801a19457681cdcf2f66f8085278df1de0431ba1e94ce0  $RUNNER_TEMP/1781.apk" | sha256sum -c
+      - name: Read six pinned game parts and approved A2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
           set -euo pipefail
           fetch_part() {
             local out="$RUNNER_TEMP/input-$3.zip"
-            gh api "repos/zoog136-hash/Twm/releases/assets/$1" -H 'Accept: application/octet-stream' > "$out"
-            echo "$2  $out" | sha256sum -c
-            env -u GH_TOKEN python3 .review/tools/spans.py "$out"
+            for attempt in 1 2 3; do
+              if gh api "repos/zoog136-hash/twm/releases/assets/$1" -H 'Accept: application/octet-stream' > "$out" && echo "$2  $out" | sha256sum --check --status; then return 0; fi
+              sleep 10
+            done
+            return 1
           }
-
-
-
           fetch_part 866739898 e9bb9c743765f58898da6ee968865b0509b61ae07f1918e2edc9239574279347 1
+          fetch_part 866739892 2cf529c7b0bad8529a17ab3b49368707558f8fbfccbfd5206aa5355cb0d13083 2
           fetch_part 866739900 bfdd46b56adc153706099719200f2adb10315ba12c668501c3ed1af38ec8826d 3
-
-
+          fetch_part 866739896 4043d1d363356e5d6112ba9ea400a7d1a277dfcf1aa87b7556cac72d74c072f8 4
+          fetch_part 866739903 e310914c9aba284b5250dcb9b9bdd1c70510c972ca13c5cfc4bc39956b5ae2a6 5
+          fetch_part 866753761 21e42d4b4afcc6413060ebe085ddb8d0a4ee9e1126c57433414fa9db9a05931e 6
+          fetch_part 868082578 aec16e19eafaca02e08ac4d261022074c46cf00e28feffe696469d0d52f7e1fe 7
+      - name: Check every private member before cold reads
+        run: python3 .validation/tools/validation/game_inputs.py
+      - name: Install pinned Godot
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -L --fail --retry 2 -o "$RUNNER_TEMP/godot.zip" https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
+          chmod +x "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
+      - name: Verify reviewed private archive from draft by its original hash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=startup-523.1779
+          repo="$GITHUB_REPOSITORY"
+          for attempt in {1..35}; do
+            gh api "repos/$repo/releases?per_page=100" --paginate --jq '.[]|select(.tag_name=="startup-523.1779" and .draft==true)' > "$RUNNER_TEMP/draft.json"
+            if test -s "$RUNNER_TEMP/draft.json" && jq -e '.draft and ([.assets[]|select(.state=="uploaded")]|length==4)' "$RUNNER_TEMP/draft.json" > /dev/null; then break; fi
+            sleep 30
+          done
+          jq -e '.draft and .tag_name=="startup-523.1779" and (.assets|length==4)' "$RUNNER_TEMP/draft.json"
+          cd "$RUNNER_TEMP"
+          mkdir archive
+          for file in source523_seed.json twilight523-startup-01.zip; do
+            id=$(jq -er --arg f "$file" '.assets[]|select(.name==$f)|.id' draft.json)
+            gh api "repos/$repo/releases/assets/$id" -H 'Accept: application/octet-stream' > "archive/$file"
+            echo "PRIVATE_ASSET $id $file"
+          done
+          echo 'bd1ea6939c4dc3ac645d18066b3efb1abc56e478edf575272e4d7a6c1b3207b1  archive/twilight523-startup-01.zip' | sha256sum -c
+          echo '65011c6d3aad9e1cb9d9f680d5898aaa32c6951db9ffda27ba8bfbc01d71a32e  archive/source523_seed.json' | sha256sum -c
+      - name: Validate installed map and resource paths
+        run: |
+          python3 tools/check_no_legacy_resources.py --root .
+          python3 tools/ci_core_map_pack.py --output "$RUNNER_TEMP/core-source-pack"
+      - name: Exercise independent game paths
+        env:
+          TWILIGHT_SOURCE_MAP_PACK: ${{ runner.temp }}/core-source-pack
+          PYTHONPATH: .validation/tools/validation
+        run: |
+          python3 -u .review/tools/check.py > "$RUNNER_TEMP/play.log" 2>&1 || {
+            grep -E '^(PAIR_JOB |PLAY |Traceback|  File |ERROR:|SCRIPT ERROR:|[A-Za-z]+Error:)' "$RUNNER_TEMP/play.log" | tail -80 | cut -c1-900
+            exit 1
+          }
+          grep -E '^(PAIR_JOB |PLAY |177[89]-|1781-|candidate-)' "$RUNNER_TEMP/play.log" | cut -c1-1100

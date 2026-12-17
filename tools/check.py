@@ -50,30 +50,57 @@ def test(tag,case,marker,args=None,alias=None):
                 import json as js
                 report=js.loads(line.split(" ",1)[1]).get("report",{})
                 print("PLAY hunt",tag,str(report)[:720],list(report.keys()),flush=True)
-        if line.startswith((marker,'AUTO_ROUTE_BENCH ','PLAY_','SHOP_LIST_BENCH ','BODY_','SCENE_','ERROR:','SCRIPT ERROR')) or '_FAIL' in line:
+        if line.startswith((marker,'AUTO_ROUTE_BENCH ','PLAY_','BODY_','SCENE_','ERROR:','SCRIPT ERROR')) or '_FAIL' in line:
             print('PLAY',tag,name,line[:950],flush=True)
     print('PLAY result',tag,name,good,ok,flush=True)
     return good and ok
 
-pinned['final']='23a1a1feda0563c8969c159da07da11d3c565af0'
-results={}
-def attempt(tag,case,marker,args=None,alias=None):
-    try:results[tag+'-'+(alias or case)]=test(tag,case,marker,args,alias)
-    except Exception:
-        traceback.print_exc()
-        results[tag+'-'+(alias or case)]=False
-for key in ['base','final']:
-    stage(key)
-    shutil.copyfile('.review/tools/uncap.gd',stages[key]/'tests/uncap.gd')
-    attempt(key,"uncap","PLAY_DONE")
-attempt("final","ground_pickup_shortlist_test","GROUND_PICKUP_SHORTLIST_RESULT")
-source=Path("tests/field_hotspot_landing_main_test.gd").read_text()
-for i in range(1,5):
-    src=source.replace('for area: Array in regions:',f'var chosen: Array=regions[{i}]\n\tprint("PLAY_SITE ",chosen)\n\tfor area: Array in [chosen]:')
-    src=src.replace('expected==5 and actors.size()==expected','expected==int(chosen[1])+int(chosen[2]) and int(chosen[2]) in [4,5] and actors.size()==expected')
-    assert src!=source and 'chosen' in src
-    file='site_'+str(i)
-    (stages['final']/'tests'/(file+'.gd')).write_text(src)
-    attempt('final',file,'HUNT_LIVE_RESULT',['--live-hunt'])
-print('PLAY final',results,flush=True)
-assert all(results.values())
+def inject(path,old,new):
+    src=path.read_text()
+    assert old in src,old
+    path.write_text(src.replace(old,new,1))
+def measure(key):
+    root=stages[key]
+    c=root/'scripts/ui/original_ui'
+    h=root/'scripts/boot/frame_hitch_log.gd'
+    inject(h,'static func detail(operation:', 'static var sample_1781: Dictionary={}\nstatic func detail(operation:')
+    inject(h,'if not _details.has(operation):','if operation.begins_with("card.") or operation.begins_with("ui.") or operation.begins_with("hud."):\n\t\tvar r: Array=sample_1781.get_or_add(operation,[0,0])\n\t\tr[0]+=elapsed\n\t\tr[1]+=1\n\tif not _details.has(operation):')
+    f=c/'sprite_scene.gd'
+    inject(f,'var tree: Dictionary={}\n\tvar scope_key:','var a1781:=Time.get_ticks_usec()\n\tvar tree: Dictionary={}\n\tvar scope_key:')
+    for i,(where,label) in enumerate([('if member in _project_ancestry','scope'),('_validate(tree.get','identity'),('if not problems.is_empty():','validate'),('var root_node: Node2D=_build','textures')]):
+        inject(f,'\n\t'+where,'\n\tFRAME_HITCH.detail("ui.step_'+label+'",a1781)\n\ta1781=Time.get_ticks_usec()\n\t'+where)
+    src=Path('tests/card_gacha_fusion_shortcut_main_test.gd').read_text()
+    src=src.replace('await frames(20)\n\tworld.hud.card_fusion_requested','await frames(20)\n\tEngine.max_fps=0\n\tseed(1781)\n\tworld.hud.card_fusion_requested')
+    src=src.replace('else:await tap(point)','else:await tap_probe(point,category+"-1")').replace('await tap(again)\n\t\t\tawait tap(again)','await tap_probe(again,category+"-2")\n\t\t\tawait tap(again)').replace('await tap(again)\n\t\tawait frames(12)','await tap_probe(again,category+"-3")\n\t\tawait frames(12)')
+    src+="""
+const PROBE=preload("res://scripts/boot/frame_hitch_log.gd")
+func tap_probe(at: Vector2, label: String) -> void:
+    PROBE.sample_1781.clear()
+    var t:=Time.get_ticks_usec()
+    var spans: Array=[]
+    touch(at,true)
+    await process_frame
+    spans.append(Time.get_ticks_usec()-t)
+    t=Time.get_ticks_usec()
+    touch(at,false)
+    for ix: int in 6:
+        await process_frame
+        spans.append(Time.get_ticks_usec()-t)
+        t=Time.get_ticks_usec()
+    var summary: Dictionary={}
+    for k: String in PROBE.sample_1781:
+        if k.begins_with("ui.window_") or k.begins_with("ui.step_") or k.begins_with("card.ticket_") or k in ["ui.scene_record_read","ui.scene_scope","hud.publish_stats"]:
+            summary[k.get_slice(".",1)]=PROBE.sample_1781[k]
+    print("PLAY_CARD ",label," ",spans," ",JSON.stringify(summary))
+""".replace("    ","\t")
+    (root/'tests/ticket_1781.gd').write_text(src)
+    return test(key,"ticket_1781","GACHA_SHORTCUT_RESULT",["--retry-pack","--native-retry","--quick"])
+
+stage('base')
+a=measure("base")
+k=stages['base']/'scripts/ui/original_ui/source_main_window_kit.gd'
+inject(k,'_stage_trees if _stage_trees!=null else {})','_stage_trees if _stage_trees!=null else {},true)')
+inject(k,'bound.scope,bound.bindings,clip)','bound.scope,bound.bindings,clip,_stage_trees)')
+stages['joined']=stages['base']
+b=test("joined","ticket_1781","GACHA_SHORTCUT_RESULT",["--retry-pack","--native-retry","--quick"])
+assert a and b
