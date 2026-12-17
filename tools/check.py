@@ -1,97 +1,46 @@
 import subprocess, os, sys, json, hashlib, traceback, shutil
 from pathlib import Path
 from replay_523 import stage, engine, stages, work, temp, pack, pinned, launch, cli
-pinned['base']='778d0369ef36cea22129429c117dacc3117c1a4d'
-pinned['ticket']='a5006d1e50730011a0143b1f669c74cfad3d78dc'
-pinned['body']='a7d67fe16a6359ecf9ec496020e91649c5650254'
-sys.path[:0] = [str(Path('tools/boot').resolve()),str(Path('tools/android').resolve())]
-import startup_ota, prepare_private_startup as prep, published_startup as pub, replay_published_startup as replay
-plain=work/'published.pck'
-apk=temp/'1783.apk'
-subprocess.run(['unzip','-q',apk,'assets/*','-d',work],check=True)
-subprocess.run([engine,'--headless','--path','.', '--script','tools/android/pack_shell.gd','--',work/'assets',plain],check=True)
-ticket=replay.ticket_from(Path.cwd())
-pins=ticket['pin']
-assert pins['release_tag']=='startup-523.1779'
-raw=pub.read_apk_receipt(apk,'04ec5d96947dc9bd65992658e034bceb9f12951aee915add9f6c5931592c2606',startup_ota.read_pack(plain))
-assert json.loads(raw)==pins and set(pub.selection_bindings(pack).values())=={pins['source']}
+pinned['base']='a5006d1e50730011a0143b1f669c74cfad3d78dc'
+
+def test(tag,case,marker,args=None,alias=None):
+    root=stages[tag]
+    name=alias or case
+    if args is None:args=json.loads(Path('tools/ci_source523_pack_checks.json').read_bytes())['checks'].get(case,{}).get('args',[])
+    path=root/'tests'/(case+'.gd')
+    if not path.exists():shutil.copyfile(work/(tag+'-ref')/'tests'/(case+'.gd'),path)
+    from re import findall
+    todo=[path]
+    while todo:
+        f=todo.pop()
+        for rel in findall(r'res://(tests/[A-Za-z_0-9/]+\.gd)',f.read_text()):
+            other=root/rel
+            src=work/(tag+'-ref')/rel
+            if not other.exists() and src.is_file():
+                other.parent.mkdir(exist_ok=True,parents=True)
+                shutil.copyfile(src,other)
+                todo.append(other)
+    ok,lines=launch(name,root,cli(case)+args,work/('session-'+tag+'-'+name))
+    good=False
+    if not ok:print("PLAY exit",case,[s[:210] for s in lines if "ERROR" in s][:5],flush=True)
+    for line in lines:
+        if line.startswith(marker) and 'skip_reason' not in line:
+            good=True
+            if marker.startswith("AUTO_HUNT_PROFILE"):
+                import json as js
+                report=js.loads(line.split(" ",1)[1]).get("report",{})
+                print("PLAY hunt",tag,str(report)[:720],list(report.keys()),flush=True)
+        if line.startswith((marker,'AUTO_ROUTE_BENCH ','PLAY_','BODY_','SCENE_','ERROR:','SCRIPT ERROR')) or '_FAIL' in line:
+            print('PLAY',tag,name,line[:950],flush=True)
+    print('PLAY result',tag,name,good,ok,flush=True)
+    return good and ok
+
 
 stage('base')
-stage('ticket')
-root=work/'ticket-ref'
-feature="0313df63c8c5c32db5bd37d6e1b893a02cae097d"
-subprocess.run(['git','fetch','--depth=1','--no-tags','origin',feature],cwd=root,check=True)
-for path,sha in [["scripts/shop/market_removal_policy523.gd","b8a0178fa8845590fa5121e6fb498bf28ef951a8"],["tests/world_tree_craft_main_test.gd","117b56ddd728879c28d7c7532838fffe30c7df09"]]:
-    member=subprocess.check_output(['git','show',feature+':'+path],cwd=root)
-    assert hashlib.sha1(('blob '+str(len(member))+'\0').encode()+member).hexdigest()==sha
-    (root/path).write_bytes(member)
-    if path.startswith('tests/'):shutil.copyfile(root/path,stages['ticket']/path)
-print('PAIR_JOB provisional program',pinned['ticket'],feature,subprocess.check_output(['git','diff','--name-only'],cwd=root,text=True).splitlines(),flush=True)
-(root/replay.PRODUCER_IMPORT).write_text(ticket['producer_import'])
-subprocess.run([str(engine),'--headless','--editor','--import','--path',str(root),'--quit'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,timeout=900)
-subprocess.run(['git','restore','--worktree','--',*['data/lineagem_base508/monster_full/monster_missing_members.'+ext+'.translation' for ext in ('bytes','name','crc32')]],cwd=root,check=True)
-clean=work/'clean'
-prep.stage_selection(pack,clean)
-(clean/'startup_bakes').rename(work/'input-seed-backup')
-assert prep.installed_selection(pack)==prep.installed_selection(clean)
-out=work/'bundle'
-result=subprocess.run([sys.executable,'tools/boot/prepare_private_startup.py','--godot',str(engine),'--source523-pack',str(clean),'--output',str(out),'--compact'],cwd=root,capture_output=True,text=True,timeout=3600)
-if result.returncode:
-    print('PLAY private error',result.stderr[-800:].replace('\n',' '),flush=True)
-    sys.exit(1)
-summary=json.loads((out/'verification.json').read_bytes())
-print('PAIR_JOB built',summary["files"],summary["archive_bytes"],summary["verification"],flush=True)
-import zipfile
-from build_startup_bakes import REQUIRED
-def entries(directory):
-    result={}
-    for f in sorted(directory.glob("twilight523-startup-*.zip")):
-        print("PAIR_JOB private bundle",f.stat().st_size,hashlib.sha256(f.read_bytes()).hexdigest(),flush=True)
-        with zipfile.ZipFile(f) as archive:
-            result.update(json.loads(archive.read('startup_bakes.json'))['files'])
-    return result
-oldfiles=entries(temp/'archive')
-fresh=entries(out)
-print('PAIR_JOB files',len(oldfiles),len(fresh), 'removed',len(set(oldfiles)-set(fresh)), 'added',len(set(fresh)-set(oldfiles)),flush=True)
-for field in ['key','sha256']:
-    changed=[name for name in sorted(fresh) if fresh[name][field]!=oldfiles.get(name,{}).get(field)]
-    print("PAIR_JOB changed",field,len(changed),sorted(set(changed)&REQUIRED),sorted(set(changed)-REQUIRED)[:28],flush=True)
-candidate=out/'twilight-private-android.pck'
-new= startup_ota.read_pack(candidate)
-previous=startup_ota.read_pack(plain)
-print("PAIR_JOB pin comparison",previous.members.get(prep.SEED_MEMBER)==new.members.get(prep.SEED_MEMBER),previous.metadata.get(startup_ota.PIN)==new.metadata.get(startup_ota.PIN),flush=True)
-assert json.loads((out/'source523_seed.json').read_bytes())['source']==pins['source']
-print('PAIR_JOB new approval needed',json.loads((out/'source523_seed.json').read_bytes())['archives']!=pins['archives'],flush=True)
-assert hashlib.sha256((out/'twilight523-startup-01.zip').read_bytes()).hexdigest()=='87904f8ab193e4dc18254f09894644d41f866fb0f67eae55da329e211105430d'
-normal=work/'installed'
-prep.stage_selection(pack,normal)
-env=os.environ.copy()
-env0=dict(env,XDG_DATA_HOME=str(work/'prepare'),TWILIGHT_ENTRY_RESULT=str(work/'report.json'),TWILIGHT_PREPARED_ARCHIVES=json.dumps([str(f) for f in out.glob("twilight523-startup-*.zip")]),TWILIGHT_PREPARED_SOURCE_KEY=pins['source'])
-prep.run_game(engine,candidate,root/'tools/boot/verify_private_startup_install.gd',normal,work,env0,600)
-assert len(json.loads((work/'report.json').read_bytes())['models'])==445
-print("PAIR_JOB preserved selection",prep.installed_selection(pack)==prep.installed_selection(normal),flush=True)
-assert prep.installed_selection(pack)==prep.installed_selection(normal)
-profile=work/'route'
-opts=work/'route.json'
-opts.write_text(json.dumps(prep.make_options(normal)))
-ok=True
-for condition in ['first','next']:
-    result=work/(condition+'-main.json')
-    game=dict(env,XDG_DATA_HOME=str(profile/'data'),XDG_CACHE_HOME=str(profile/'cache'),XDG_CONFIG_HOME=str(profile/'cfg'),TWILIGHT_ENTRY_OPTIONS=str(opts),TWILIGHT_ENTRY_RESULT=str(result), TWILIGHT_FULLSTARTUP_CONDITION=condition,TWILIGHT_BAKE_DISK_REQUIRED='1',TWILIGHT_FULLSTARTUP_MOVEMENT_PROBE='1',TWILIGHT_FULLSTARTUP_BAG_PROBE='1',TWILIGHT_EXPECT_STARTUP_SOURCE=pins['source'])
-    messages,wall=prep.run_game(engine,candidate,root/'tools/boot/benchmark_full_startup.gd',normal,work,game,1200)
-    data=json.loads(result.read_bytes())
-    assert data['ok'] and data['startup_source_key']==pins['source'] and data['bag_probe']['original_inventory_route']
-    hits={}
-    commits=[]
-    logs=list(profile.rglob('boot_progress.log'))
-    assert len(logs)==1
-    for line in logs[0].read_text().splitlines():
-        r=dict(pair.split('=',1) for pair in line.split() if '=' in pair)
-        k=r.get('stage')
-        if k not in REQUIRED:continue
-        if r.get('ev')=='cache':hits.setdefault(k,('seed' if r.get('seed')=='true' else 'device') if r.get('result')=='hit' else r.get('reason'))
-        if r.get('ev')=='io' and r.get('op') in ('write','commit') and r.get('reason')=='ok':commits.append(k)
-    move=data['phases_us']['first_movement_engine_us']/1000
-    print('PAIR_JOB live route',condition,move,wall,hits,commits,flush=True)
-    ok=ok and move>0 and len(hits)==9 and set(hits.values())=={'seed'} and not commits
-assert ok
+p=Path('tests/multi_hit_skills523_main_test.gd')
+s=p.read_text()
+s=s[:s.index('\tawait audit_child_hits()',s.index('func run()'))]+'''	var installed:bool=true
+	await probe()
+'''+s[s.index('\tworld.queue_free()',s.index('func run()')):]+'\n'+"const UB=preload(\"res://scripts/resources/current523_buff_data.gd\")\n\nfunc read_links(kind:String,id:int,rows:Array) -> void:\n\tfor b:Dictionary in rows:\n\t\tvar t:String=str(b.type.get(\"Name\",\"\"))\n\t\tvar v:int=int(b.bonus.get(\"Value\",0))\n\t\tvar bid:int=int(b.bonus.get(\"ID\",0))\n\t\tvar link:int=int(b.link.get(\"ID\",0))\n\t\tvar meta:Array=[b.link.get(\"MinSpellLevel\",0),b.link.get(\"CharacterLevel\",0),b.link.get(\"CharacterClass\",0),b.bonus.get(\"BonusApplicationTypeID\",0),b.bonus.get(\"BonusApplicationTargetID\",0)]\n\t\tprint(\"PLAY_EFFECT \",kind,id,\" \",link,\" \",bid,\" \",t,\" \",b.unit.get(\"Name\",\"\"),\" \",v,\" \",meta)\n\t\tif kind==\"S\" and t==\"BuffClassID\":\n\t\t\tvar buff:Dictionary=UB.describe(v)\n\t\t\tvar summary:Dictionary={}\n\t\t\tfor field:String in buff.lifecycle:\n\t\t\t\tif buff.lifecycle[field]:summary[field]=true\n\t\t\tprint(\"PLAY_BUFF \",v,\" \",buff.conditions,\" erase \",summary,\" \",buff.group.get(\"Name\",\"\"),\" \",buff.group.keys())\n\t\t\tread_links(\"B\",v,buff.bonuses)\n\t\tif t==\"StatusEffectID\":\n\t\t\tvar attr:Array=SOURCE_ROWS.related(\"StatusEffectAttr\",\"StatusEffectID\",v)\n\t\t\tfor a:Dictionary in attr:\n\t\t\t\tvar keys:Dictionary={}\n\t\t\t\tfor k:String in a:\n\t\t\t\t\tif (a[k] is float or a[k] is int or a[k] is bool) and a[k]:keys[k]=a[k]\n\t\t\t\tprint(\"PLAY_STATUS \",v,\" \",keys)\n\nfunc probe() -> void:\n\tfor id:int in [70091,107823,107843,107203]:\n\t\tvar s:Dictionary=SPELLS.describe(id)\n\t\tvar row:Dictionary=s.spell_class\n\t\tvar status:Dictionary={}\n\t\tfor k:String in row:\n\t\t\tif (row[k] is float or row[k] is int or row[k] is bool) and row[k] and (k.contains(\"Target\") or k.contains(\"Prob\") or k.contains(\"Buff\") or k.contains(\"Area\") or k.contains(\"Hit\") or k.contains(\"Time\") or k.contains(\"Duration\") or k.contains(\"Stack\")):status[k]=row[k]\n\t\tprint(\"PLAY_SPELL \",id,\" \",status)\n\t\tread_links(\"S\",id,s.bonuses)\n\tvar service=world.original_skills\n\tvar record:Dictionary=service.catalog.record_for(\"lmref_7960b239328179c9\")\n\tvar resolved:Dictionary=service.catalog.resolve(record).duplicate(true)\n\tvar area:Dictionary=resolved.get(\"approx_pc_area_after_buff\",{})\n\tprint(\"PLAY_AREA \",area.get(\"limit\"),\" \",area.get(\"radius\"))\n\tfor part: Dictionary in area.get(\"nodes\",[]):print(\"PLAY_NODE \",part.get(\"spell_id\"),\" \",part.get(\"effect\"),\" \",part.keys())\n\tcheck(not area.is_empty(),\"existing four\")\n\tawait audit_pc_area()\n"
+(stages['base']/'tests/u_links.gd').write_text(s)
+assert test("base","u_links","MULTI_HIT_SKILLS523_RESULT",[])

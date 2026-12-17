@@ -1,11 +1,11 @@
-name: Prepare and test provisional ticket seed privately with no release or artifact upload
+name: Trace authored area conditions and count live hits in 1783
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: ticket-validation-only
+  group: huracan
   cancel-in-progress: false
 jobs:
   review:
@@ -31,12 +31,6 @@ jobs:
         with:
           persist-credentials: false
           path: .review
-      - name: Read signed 1783 APK
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api repos/zoog136-hash/-/releases/assets/894664936 -H 'Accept: application/octet-stream' > "$RUNNER_TEMP/1783.apk"
-          echo "04ec5d96947dc9bd65992658e034bceb9f12951aee915add9f6c5931592c2606  $RUNNER_TEMP/1783.apk" | sha256sum -c
       - name: Read six pinned game parts and approved A2
         env:
           GH_TOKEN: ${{ github.token }}
@@ -67,28 +61,6 @@ jobs:
           curl -L --fail --retry 2 -o "$RUNNER_TEMP/godot.zip" https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
           unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
           chmod +x "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
-      - name: Verify reviewed private archive from draft by its original hash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          tag=startup-523.1779
-          repo="$GITHUB_REPOSITORY"
-          for attempt in {1..35}; do
-            gh api "repos/$repo/releases?per_page=100" --paginate --jq '.[]|select(.tag_name=="startup-523.1779" and .draft==true)' > "$RUNNER_TEMP/draft.json"
-            if test -s "$RUNNER_TEMP/draft.json" && jq -e '.draft and ([.assets[]|select(.state=="uploaded")]|length==4)' "$RUNNER_TEMP/draft.json" > /dev/null; then break; fi
-            sleep 30
-          done
-          jq -e '.draft and .tag_name=="startup-523.1779" and (.assets|length==4)' "$RUNNER_TEMP/draft.json"
-          cd "$RUNNER_TEMP"
-          mkdir archive
-          for file in source523_seed.json twilight523-startup-01.zip; do
-            id=$(jq -er --arg f "$file" '.assets[]|select(.name==$f)|.id' draft.json)
-            gh api "repos/$repo/releases/assets/$id" -H 'Accept: application/octet-stream' > "archive/$file"
-            echo "PRIVATE_ASSET $id $file"
-          done
-          echo 'bd1ea6939c4dc3ac645d18066b3efb1abc56e478edf575272e4d7a6c1b3207b1  archive/twilight523-startup-01.zip' | sha256sum -c
-          echo '65011c6d3aad9e1cb9d9f680d5898aaa32c6951db9ffda27ba8bfbc01d71a32e  archive/source523_seed.json' | sha256sum -c
       - name: Validate installed map and resource paths
         run: |
           python3 tools/check_no_legacy_resources.py --root .
