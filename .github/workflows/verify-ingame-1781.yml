@@ -1,11 +1,11 @@
-name: Compare 523 placement anchors with S32 movement and intact surrounding terrain
+name: Trace physical draw after ticket choice through the bag Use button
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: drop-pair-1783-89
+  group: drop-pair-1783-90
   cancel-in-progress: false
 jobs:
   review:
