@@ -55,52 +55,71 @@ def test(tag,case,marker,args=None,alias=None):
     print('PLAY result',tag,name,good,ok,flush=True)
     return good and ok
 
-def inject(path,old,new):
-    src=path.read_text()
-    assert old in src,old
-    path.write_text(src.replace(old,new,1))
-def measure(key):
-    root=stages[key]
-    c=root/'scripts/ui/original_ui'
-    h=root/'scripts/boot/frame_hitch_log.gd'
-    inject(h,'static func detail(operation:', 'static var sample_1781: Dictionary={}\nstatic func detail(operation:')
-    inject(h,'if not _details.has(operation):','if operation.begins_with("card.") or operation.begins_with("ui.") or operation.begins_with("hud."):\n\t\tvar r: Array=sample_1781.get_or_add(operation,[0,0])\n\t\tr[0]+=elapsed\n\t\tr[1]+=1\n\tif not _details.has(operation):')
-    f=c/'sprite_scene.gd'
-    inject(f,'var tree: Dictionary={}\n\tvar scope_key:','var a1781:=Time.get_ticks_usec()\n\tvar tree: Dictionary={}\n\tvar scope_key:')
-    for i,(where,label) in enumerate([('if member in _project_ancestry','scope'),('_validate(tree.get','identity'),('if not problems.is_empty():','validate'),('var root_node: Node2D=_build','textures')]):
-        inject(f,'\n\t'+where,'\n\tFRAME_HITCH.detail("ui.step_'+label+'",a1781)\n\ta1781=Time.get_ticks_usec()\n\t'+where)
-    src=Path('tests/card_gacha_fusion_shortcut_main_test.gd').read_text()
-    src=src.replace('await frames(20)\n\tworld.hud.card_fusion_requested','await frames(20)\n\tEngine.max_fps=0\n\tseed(1781)\n\tworld.hud.card_fusion_requested')
-    src=src.replace('else:await tap(point)','else:await tap_probe(point,category+"-1")').replace('await tap(again)\n\t\t\tawait tap(again)','await tap_probe(again,category+"-2")\n\t\t\tawait tap(again)').replace('await tap(again)\n\t\tawait frames(12)','await tap_probe(again,category+"-3")\n\t\tawait frames(12)')
-    src+="""
-const PROBE=preload("res://scripts/boot/frame_hitch_log.gd")
-func tap_probe(at: Vector2, label: String) -> void:
-    PROBE.sample_1781.clear()
-    var t:=Time.get_ticks_usec()
-    var spans: Array=[]
-    touch(at,true)
-    await process_frame
-    spans.append(Time.get_ticks_usec()-t)
-    t=Time.get_ticks_usec()
-    touch(at,false)
-    for ix: int in 6:
-        await process_frame
-        spans.append(Time.get_ticks_usec()-t)
-        t=Time.get_ticks_usec()
-    var summary: Dictionary={}
-    for k: String in PROBE.sample_1781:
-        if k.begins_with("ui.window_") or k.begins_with("ui.step_") or k.begins_with("card.ticket_") or k in ["ui.scene_record_read","ui.scene_scope","hud.publish_stats"]:
-            summary[k.get_slice(".",1)]=PROBE.sample_1781[k]
-    print("PLAY_CARD ",label," ",spans," ",JSON.stringify(summary))
-""".replace("    ","\t")
-    (root/'tests/ticket_1781.gd').write_text(src)
-    return test(key,"ticket_1781","GACHA_SHORTCUT_RESULT",["--retry-pack","--native-retry","--quick"])
+def diagnostics():
+    stage("base")
+    results=[]
+    def probe(source,key,marker):
+        (stages['base']/'tests'/(key+'.gd')).write_text(source)
+        results.append(test("base",key,marker,[]))
+    menu=Path('tests/feature_menu_touch523_test.gd').read_text()
+    menu=menu.replace('if not await _tap(_native_close(hud)):return "no_close/"+opened','''if section=="refine523" and controller.refine_window()!=null and controller.refine_window().chaos!=null:
+            var pos: Vector2=controller.refine_window().chaos.scene.get_global_transform_with_canvas()*Vector2(-470,0)
+            if not root.get_visible_rect().has_point(pos):return "outside"
+            for pressed: bool in [true,false]:
+                var touch:=InputEventScreenTouch.new()
+                touch.position=pos
+                touch.pressed=pressed
+                root.push_input(touch,true)
+                await process_frame
+            if controller.refine_window_is_open():return "remains/choice"
+        elif not await _tap(_native_close(hud)):return "no_close/"+opened'''.replace('    ','\t'))
+    probe(menu,"current_menu","FEATURE_MENU_TOUCH_RESULT")
+    wallet=Path("tests/clear_drops_ground_map_main_test.gd").read_text()
+    wallet=wallet.replace("var at: Vector2 = world.player.global_position",'''var at: Vector2 = world.player.global_position
+    var money=preload("res://scripts/loot/currency_drops.gd")
+    var wallet: Dictionary=money.wallet_record(money.DIAMOND)
+    wallet["hunt_reward"]=true'''.replace('    ','\t'))
+    for n in (10,20):
+        wallet=wallet.replace('world._spawn_ground_drop("아데나", at, %d + i)'%n,'loot.spawn(money.DIAMOND, at, %d+i, "hunt", {"item_record":wallet})'%n)
+    probe(wallet,"current_floor","CLEAR_DROPS_MAP_RESULT")
+    quick=Path("tests/quickslot_bag_parity523_main_test.gd").read_text()
+    quick=quick[:quick.index("\tfor case: Array in CASES:",quick.index("func runtime()"))]+'''
+    var grant: Array=[{"item_class_id":3192,"amount":1,"bless_raw":1,"enchant":0},{"item_class_id":6401,"amount":2,"bless_raw":1,"enchant":0}]
+    if not check(preload("res://scripts/loot/patch523_item_inventory.gd").commit(w,grant,{"kind":"twilight_debug_catalog","initial_level_origin":"twilight_debug_default_zero"}),"supply"):return
+    var key: String=""
+    for uid: String in w.item_instances:
+        var rec: Dictionary=w.item_instances[uid]
+        if int(rec.get("record",{}).get("source_item_class_id",0))==6401:
+            key=str(rec.name)+"@@@"+uid
+    if not check(not key.is_empty(),"physical reference"):return
+    w._update_hud()
+    hud.refresh_inventory(w.inventory)
+    await frames(5)
+    var p:=await slot_point(key)
+    if not check(p.is_finite(),"physical target in bag"):return
+    var name:=key.get_slice("@@@",0)
+    var initial: int=w.inventory.get(name,0)
+    await tap(p)
+    await tap(p)
+    var page: String=hud.active_section
+    var scroll: String=hud.enhancement_scroll_name
+    print("PLAY_SCROLL bag ",page," ",scroll==key," ",initial," ",hud.message_label.text)
+    check(page=="enhance" and not scroll.is_empty() and w.inventory.get(name,0)==initial,"bag target screen")
+    hud._close_workspace()
+    await frames()
+    var registered: Dictionary=await drag_to_quick(name,0)
+    if not check(registered.get("ok",false),"drag enabled "+str(registered.get("message",""))):return
+    if hud.original_inventory_is_open():hud.toggle_inventory()
+    await frames()
+    var bar: Control=hud.original_quickslot_control(0)
+    await tap(bar.get_global_transform_with_canvas()*(bar.size*0.5))
+    print("PLAY_SCROLL tap ",hud.active_section," ",hud.enhancement_scroll_name==scroll," ",w.inventory.get(name,0)," ",hud.message_label.text)
+    check(hud.active_section==page and hud.enhancement_scroll_name==scroll and w.inventory.get(name,0)==initial,"same owner from actual quickslot")
+    w.queue_free()
+    await frames()
+    restore_user("user://")
+'''.replace('    ','\t')+quick[quick.index('func run() -> void:'):]
+    probe(quick,"current_scroll","QUICKSLOT_BAG_PARITY_RESULT")
+    return all(results)
 
-stage('base')
-a=measure("base")
-k=stages['base']/'scripts/ui/original_ui/source_main_window_kit.gd'
-inject(k,'_stage_trees if _stage_trees!=null else {})','_stage_trees if _stage_trees!=null else {},true)')
-inject(k,'bound.scope,bound.bindings,clip)','bound.scope,bound.bindings,clip,_stage_trees)')
-stages['joined']=stages['base']
-b=test("joined","ticket_1781","GACHA_SHORTCUT_RESULT",["--retry-pack","--native-retry","--quick"])
-assert a and b
+assert diagnostics()

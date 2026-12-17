@@ -1,11 +1,11 @@
-name: Measure physical card reveals on 1781
+name: Check active menu, floor and physical scroll inputs on 1781
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: audit-1781-tickets
+  group: audit-1781-live
   cancel-in-progress: false
 jobs:
   review:
