@@ -1,12 +1,12 @@
-name: Trace a cold transformation reveal, replay its sampled members and verify texture hits
+name: Check committed inventory after every draw and final pack exhaustion
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: cold-1783-active-members
-  cancel-in-progress: true
+  group: skill-visible-bag
+  cancel-in-progress: false
 jobs:
   review:
     if: github.repository == 'zoog136-hash/Twm' && github.ref == 'refs/heads/validation/1781-ingame-review'
