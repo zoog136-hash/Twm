@@ -1,11 +1,11 @@
-name: Correlate active source tiles with ClientMapObject and explicit sprite groups
+name: Test the specific placed bonfire against live field barriers and map art
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: drop-pair-1783-105
+  group: drop-pair-1783-106
   cancel-in-progress: false
 jobs:
   review:
