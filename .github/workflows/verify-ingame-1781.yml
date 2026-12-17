@@ -1,11 +1,11 @@
-name: Read-only compare approved 1785 startup and private standalone ticket upgrade
+name: Replay owned tickets from 1785 through three real craft choices and draw reloads
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: standalone-1847-1785
+  group: reward-chain-116
   cancel-in-progress: false
 jobs:
   review:
@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -61,76 +61,17 @@ jobs:
           curl -L --fail --retry 2 -o "$RUNNER_TEMP/godot.zip" https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
           unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
           chmod +x "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
-      - name: Read signed 1785 production artifacts
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Validate installed map and resource paths
         run: |
-          set -euo pipefail
-          gh api "repos/zoog136-hash/-/releases/assets/895760458" -H 'Accept: application/octet-stream' > "$RUNNER_TEMP/twilight-update-1785.pck"
-          echo "86e5e15bc478632fc94a144a0275db0963a46ceb90f39e3a503cf4423ee8c5fc  $RUNNER_TEMP/twilight-update-1785.pck" | sha256sum --check
-          gh api "repos/zoog136-hash/-/releases/assets/895760479" -H 'Accept: application/octet-stream' > "$RUNNER_TEMP/TWILIGHT.apk"
-          echo "747173bfd452a213e8df47eb37dbe9a1bb1dcf948f92411eb0d1e618554020dd  $RUNNER_TEMP/TWILIGHT.apk" | sha256sum --check
-          gh api "repos/zoog136-hash/-/releases/assets/895760825" -H 'Accept: application/octet-stream' > "$RUNNER_TEMP/update.json"
-          echo "264909664d1ca398f853f913144f6503bcc0a9b1d1594df85e90da73f73519ab  $RUNNER_TEMP/update.json" | sha256sum --check
-      - name: Use release export template and same Android toolchain
-        run: |
-          set -euo pipefail
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/templates.tpz" "https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz"
-          tpl="$HOME/.local/share/godot/export_templates/4.7.2.stable"
-          mkdir -p "$tpl"
-          unzip -qj "$RUNNER_TEMP/templates.tpz" templates/android_release.apk templates/android_debug.apk -d "$tpl"
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" "build-tools;36.0.0" "platform-tools"
           python3 tools/check_no_legacy_resources.py --root .
-          df -h .
-      - name: Configure Android SDK in Godot editor settings
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          from pathlib import Path
-          import os,re
-          p=Path.home()/'.config/godot/editor_settings-4.tres'
-          p.parent.mkdir(parents=True,exist_ok=True)
-          data=p.read_text() if p.exists() else '[gd_resource type="EditorSettings" format=3]\n\n[resource]\n'
-          if '[resource]' not in data:
-              data+='\n[resource]\n'
-          for key,value in [('export/android/android_sdk_path',os.environ['ANDROID_HOME']),('export/android/java_sdk_path',os.environ['JAVA_HOME'])]:
-              entry=key+' = "'+value.replace('\\','/')+'"'
-              reg=r'^'+re.escape(key)+r'\s*=.*$'
-              if re.search(reg,data,re.M):
-                  data=re.sub(reg,lambda _:entry,data,flags=re.M)
-              else:
-                  data+='\n'+entry+'\n'
-          p.write_text(data)
-          print('EDITOR_CONFIG_OK',p, 'bytes',p.stat().st_size)
-          for line in data.splitlines():
-              if line.startswith('export/android/'):print(line)
-          PY
-      - name: Verify reviewed private archive from draft by its original hash
+          python3 tools/ci_core_map_pack.py --output "$RUNNER_TEMP/core-source-pack"
+      - name: Exercise independent game paths
         env:
-          GH_TOKEN: ${{ github.token }}
+          TWILIGHT_SOURCE_MAP_PACK: ${{ runner.temp }}/core-source-pack
+          PYTHONPATH: .validation/tools/validation
         run: |
-          set -euo pipefail
-          tag=startup-523.1779
-          repo="$GITHUB_REPOSITORY"
-          for attempt in {1..3}; do
-            gh api "repos/$repo/releases?per_page=100" --paginate --jq '.[]|select(.tag_name=="startup-523.1779" and .draft==true)' > "$RUNNER_TEMP/draft.json"
-            if test -s "$RUNNER_TEMP/draft.json" && jq -e '.draft and ([.assets[]|select(.state=="uploaded")]|length==4)' "$RUNNER_TEMP/draft.json" > /dev/null; then break; fi
-            sleep 30
-          done
-          jq -e '.draft and .tag_name=="startup-523.1779" and (.assets|length==4)' "$RUNNER_TEMP/draft.json"
-          jq -e 'any(.assets[]; .id==893927206 and .name=="source523_seed.json") and any(.assets[]; .id==893927204 and .name=="twilight523-startup-01.zip")' "$RUNNER_TEMP/draft.json"
-          cd "$RUNNER_TEMP"
-          mkdir archive
-          for file in source523_seed.json twilight523-startup-01.zip; do
-            id=$(jq -er --arg f "$file" '.assets[]|select(.name==$f)|.id' draft.json)
-            gh api "repos/$repo/releases/assets/$id" -H 'Accept: application/octet-stream' > "archive/$file"
-            echo "PRIVATE_ASSET $id $file"
-          done
-          echo 'bd1ea6939c4dc3ac645d18066b3efb1abc56e478edf575272e4d7a6c1b3207b1  archive/twilight523-startup-01.zip' | sha256sum -c
-          echo '65011c6d3aad9e1cb9d9f680d5898aaa32c6951db9ffda27ba8bfbc01d71a32e  archive/source523_seed.json' | sha256sum -c
-      - name: Check original signed APK then ordinary local-only update
-        run: |
-          trap 'if [ "$?" != 0 ]; then find "$RUNNER_TEMP/proof" -name "*.log" -exec grep -E "^(SCRIPT ERROR:|ERROR:|PRIVATE_STARTUP_INSTALL_FAIL|FULLSTARTUP_FAIL)" {} + | tail -12 | cut -c1-220; fi' EXIT
-          python3 -u .review/tools/check.py > "$RUNNER_TEMP/proof.log" 2>&1 || { grep -E '^(REVIEW|Traceback|  File |ERROR:|SCRIPT ERROR:|[A-Za-z]+Error:|published startup OTA:)' "$RUNNER_TEMP/proof.log" | tail -25; exit 1; }
-          grep '^REVIEW' "$RUNNER_TEMP/proof.log"
+          python3 -u .review/tools/check.py > "$RUNNER_TEMP/play.log" 2>&1 || {
+            grep -E '^(PAIR_JOB |PLAY |Traceback|  File |ERROR:|SCRIPT ERROR:|[A-Za-z]+Error:)' "$RUNNER_TEMP/play.log" | tail -180 | cut -c1-900
+            exit 1
+          }
+          grep -E '^(PAIR_JOB |PLAY |177[89]-|1781-|candidate-)' "$RUNNER_TEMP/play.log" | cut -c1-1100
