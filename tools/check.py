@@ -55,7 +55,7 @@ fresh=entries(out)
 print('PAIR_JOB files',len(oldfiles),len(fresh), 'removed',len(set(oldfiles)-set(fresh)), 'added',len(set(fresh)-set(oldfiles)),flush=True)
 for field in ['key','sha256']:
     changed=[name for name in sorted(fresh) if fresh[name][field]!=oldfiles.get(name,{}).get(field)]
-    print("PAIR_JOB changed",field,len(changed),sorted(set(changed)&REQUIRED),flush=True)
+    print("PAIR_JOB changed",field,len(changed),sorted(set(changed)&REQUIRED),sorted(set(changed)-REQUIRED)[:28],flush=True)
 candidate=out/'twilight-private-android.pck'
 new= startup_ota.read_pack(candidate)
 previous=startup_ota.read_pack(plain)
@@ -167,9 +167,11 @@ def launch(tag, runtime):
 
 normal=work/'installed'
 prep.stage_selection(clean,normal)
+env=os.environ.copy()
 env0=dict(env,XDG_DATA_HOME=str(work/'prepare'),TWILIGHT_ENTRY_RESULT=str(work/'report.json'),TWILIGHT_PREPARED_ARCHIVES=json.dumps([str(f) for f in out.glob("twilight523-startup-*.zip")]),TWILIGHT_PREPARED_SOURCE_KEY=pins['source'])
 prep.run_game(engine,candidate,root/'tools/boot/verify_private_startup_install.gd',normal,work,env0,600)
 pack=normal
+print('PAIR_JOB second-install',len(json.loads((work/'report.json').read_bytes())['models']),flush=True)
 c=launch('candidate-1',candidate)
 d=launch('candidate-2',candidate)
 for name in sorted(REQUIRED):
