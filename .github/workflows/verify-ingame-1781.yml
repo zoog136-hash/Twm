@@ -1,11 +1,11 @@
-name: Check active menu, floor and physical scroll inputs on 1781
+name: Replay 1781 ticket draws and original scene validation
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: audit-1781-live
+  group: audit-1781-reels
   cancel-in-progress: false
 jobs:
   review:
