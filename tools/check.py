@@ -1,7 +1,7 @@
 import subprocess, os, sys, json, hashlib, traceback, shutil
 from pathlib import Path
 from replay_523 import stage, engine, stages, work, temp, pack, pinned, launch, cli
-pinned['base']='a5006d1e50730011a0143b1f669c74cfad3d78dc'
+pinned['base']='6fc35500da0322546d1565bfdb0ec0477cacc94b'
 
 def test(tag,case,marker,args=None,alias=None):
     root=stages[tag]
@@ -36,19 +36,19 @@ def test(tag,case,marker,args=None,alias=None):
     return good and ok
 
 
-pinned['after']='ed2e493eee9b23c7c44c43d554762e5a1907d279'
-for key in ['base','after']:stage(key)
-
-case="multi_hit_skills523_main_test"
-assert (work/("base-ref/tests/"+case+".gd")).read_bytes()==(work/("after-ref/tests/"+case+".gd")).read_bytes()
-results=[]
-for key in ['after','base']:
-    results.append(test(key,case,"MULTI_HIT_SKILLS523_RESULT",[]))
-for key in ['base','after']:
-    src=(stages[key]/'tests'/(case+'.gd')).read_text()
-    src=src.replace('var owner: String = "multi_hit_probe"','world.rng.seed = 1783\n\tvar owner: String = "multi_hit_probe"').replace('var nodes_before: int = nodes()\n\tvar memory_before: int = OS.get_static_memory_usage()\n\tservice.approx_cast_child(owner,','var extras: Dictionary={}\n\tnode_added.connect(func(n:Node)->void: extras[n.get_class()]=int(extras.get(n.get_class(),0))+1)\n\tvar nodes_before: int = nodes()\n\tvar memory_before: int = OS.get_static_memory_usage()\n\tservice.approx_cast_child(owner,').replace('var nodes_cast: int = nodes()','var nodes_cast: int = nodes()\n\tprint("PLAY_NODE_DELTA ",nodes_cast-nodes_before," ",extras)')
-    assert 'PLAY_NODE_DELTA' in src
-    (stages[key]/'tests/multi_fixed.gd').write_text(src)
-    results.append(test(key,"multi_fixed","MULTI_HIT_SKILLS523_RESULT",[]))
-print("PAIR_JOB full checks",results,flush=True)
-assert all(results)
+stage("base")
+case="card_gacha_fusion_shortcut_main_test"
+def supply(name):
+    path=stages["base"]/("tests/"+name+".gd")
+    if not path.is_file():shutil.copyfile(work/"base-ref"/("tests/"+name+".gd"),path)
+    return path
+supply("card_gacha_pack_flip_test")
+(stages['base']/'tests/real_market_probe.gd').write_text("extends \"res://tests/card_gacha_pack_flip_test.gd\"\nconst KEY = preload(\"res://scripts/boot/frame_hitch_log.gd\")\nconst MENU = preload(\"res://scripts/ui/original_ui/source_main_menu_bindings.gd\")\nconst TREE = preload(\"res://scripts/ui/original_ui/source_main_named_tree.gd\")\nfunc pos(scene, id:int) -> Vector2:\n\tif not is_instance_valid(scene) or not scene.source_nodes.has(id): return Vector2.INF\n\tvar el:Node=scene.source_nodes[id]\n\tif not el.has_meta(\"source_button\"):return Vector2.INF\n\tvar area:Control=el.get_meta(\"source_button\")._input_area\n\treturn area.get_global_transform_with_canvas()*(area.size*.5) if is_instance_valid(area) and area.is_visible_in_tree() else Vector2.INF\n\nfunc drag_left(at:Vector2,dx:float) -> void:\n\ttouch(at,true)\n\tawait process_frame\n\tvar e:=InputEventScreenDrag.new()\n\te.index=0\n\te.relative=Vector2(-dx,0)\n\te.position=at+e.relative\n\troot.push_input(e,true)\n\tawait process_frame\n\ttouch(e.position,false)\n\tawait frames()\n\nfunc run() -> void:\n\troot.size=Vector2i(2048,919)\n\tvar w:Node=load(\"res://Main.tscn\").instantiate()\n\troot.add_child(w)\n\tcurrent_scene=w\n\tw.set_process(false)\n\tw.save_timer=-100000\n\tcheck(QA.enter_game(w),\"Main\")\n\tw.player.set_physics_process(false)\n\tw.field_population.set_process(false)\n\tw._clear_monsters()\n\tawait frames(24)\n\tw.level=90\n\tw.inventory[\"다이아\"]=500000\n\tw.gold=100000000\n\tw._update_hud()\n\tvar controller=w.hud.original_main_ui_controller\n\tvar store:=pos(controller._menu_scene,MENU.STORE)\n\tif check(store.is_finite(),\"shop menu\"):\n\t\tawait tap(store)\n\t\tawait frames(10)\n\t\tvar shop=controller._shop_window\n\t\tif check(shop!=null and shop.is_open(),\"native tabs\"): await inspect(w,shop)\n\tprint(\"PLAY_SHOP_END \",checks,\" \",failures)\n\tw.queue_free()\n\tawait frames()\n\tquit(0 if failures.is_empty() else 1)\n\nfunc inspect(w,shop) -> void:\n\tvar cat=w.source_shop.catalog\n\tvar rows:Array=[]\n\tvar stats:Dictionary={}\n\tvar panel=shop._panel.get_ref()\n\tvar ids:Dictionary={}\n\tfor entry:Dictionary in panel.entries:\n\t\tif str(entry.get(\"source_table\",\"\"))==shop.MARKET:ids[int(entry.id)]=entry\n\tfor tab:int in shop.tabs.size():\n\t\tvar i:int=-1\n\t\tfor id:int in shop.tabs[tab].products:\n\t\t\tif not ids.has(id): continue\n\t\t\ti+=1\n\t\t\tvar title:String=cat.label(int(ids[id].source_row.get(\"DescID\",0)))\n\t\t\tif not \"스킬\" in title:continue\n\t\t\tvar q:Dictionary=w.source_shop.quote(id,1)\n\t\t\tif not q.ok:\n\t\t\t\tvar error:String=q.get(\"reason\",\"unavailable\")\n\t\t\t\tstats[error]=int(stats.get(error,0))+1\n\t\t\t\tcontinue\n\t\t\tvar draw:Dictionary=q.get(\"draw\",{})\n\t\t\tif draw.get(\"category\",\"\")==\"스킬서\":rows.append([tab,i,id,int(q.payment.amount)])\n\t\t\telif \"뽑기\" in title:print(\"PLAY_SHOP_OTHER \",tab,\" \",i,\" \",id,\" \",draw.get(\"category\"),\" \",q.source_reference.items.keys().slice(0,3))\n\tprint(\"PLAY_SHOP_OPTIONS \",ids.size(),\" \",shop.tabs.size(),\" \",rows.slice(0,12),\" \",stats)\n\tif rows.is_empty():return\n\tvar chosen:Array=rows[0]\n\tvar tab:int=chosen[0]\n\tif shop.tab!=tab:\n\t\tvar offset:Vector2=pos(shop._tab_content.get_child(tab),shop.TAB_NORMAL)\n\t\tfor tries:int in 8:\n\t\t\tif root.get_visible_rect().grow(-75).has_point(offset):break\n\t\t\tvar edge:Vector2=shop._tab_content.get_global_transform_with_canvas() * Vector2(-shop._tab_scroll+600,-30)\n\t\t\tawait drag_left(edge,400)\n\t\t\toffset=pos(shop._tab_content.get_child(tab),shop.TAB_NORMAL)\n\t\tif not check(offset.is_finite() and root.get_visible_rect().has_point(offset),\"tab reachable\"):return\n\t\tawait tap(offset)\n\t\tif not check(shop.tab==tab,\"tab touch\"):return\n\tvar idx:int=chosen[1]\n\tif not check(idx<shop.products.size() and int(shop.products[idx].id)==int(chosen[2]),\"exact draw offer\"):return\n\tvar p:=Vector2.INF\n\tfor tries:int in 24:\n\t\tif shop._cards.has(idx):p=pos(shop._cards[idx],shop.BUY)\n\t\tif root.get_visible_rect().grow(-100).has_point(p):break\n\t\tvar edge:Vector2=shop._content.get_global_transform_with_canvas()*Vector2(-shop._scroll+620,-220)\n\t\tawait drag_left(edge,500)\n\tif not check(root.get_visible_rect().has_point(p),\"buy reachable\"):return\n\tawait tap(p)\n\tif not check(shop.calculator.is_open(),\"item keypad\"):return\n\tvar found:Dictionary=TREE.locate(shop.calculator._scene,shop.calculator._out,\"Btn_Select\")\n\tif not check(found.ok,\"confirm\"):return\n\tvar where:=pos(found.player,found.offset)\n\tif not check(where.is_finite(),\"live button\"):return\n\tKEY._details.clear()\n\tvar t:=Time.get_ticks_usec()\n\tawait tap(where)\n\tvar result=w.hud.original_main_ui_controller.feature_window(\"card_gacha_result\")\n\tprint(\"PLAY_SHOP_BUY \",chosen,\" \",shop.last_purchase.get(\"ok\"),\" \",Time.get_ticks_usec()-t,\" \",KEY._details.get(\"cash.market_reveal\"),\" \",KEY._details.get(\"ui.window_configure\"))\n\tif not check(result!=null and result.is_open() and result.category==WINDOW.SKILL_CATEGORY,\"paid reveal\"):return\n\tcheck(int(KEY._details[\"cash.market_reveal\"][1])==1,\"once\")\n\tawait tap(window_point(result,\"Nd_ButtonSet/Btn_Open\"))\n\tawait frames(90)\n\tcheck(result.page_open(),\"show result\")\n")
+result=[]
+result.append(test("base",case,"GACHA_SHORTCUT_RESULT",["--retry-pack","--native-retry","--quick"]))
+result.append(test("base","card_gacha_pack_flip_test","CARD_GACHA_FLIP_RESULT",[]))
+result.append(test("base","real_market_probe","PLAY_SHOP_END",[]))
+result.append(test("base","source523_ticket_hud_publish_test","SOURCE523_TICKET_HUD_PUBLISH_RESULT",[]))
+result.append(test("base",case,"GACHA_SHORTCUT_RESULT",["--retry-pack","--native-retry","--quick","--block-retry"],"writing"))
+print("PAIR_JOB RESULTS",result,flush=True)
+assert all(result)

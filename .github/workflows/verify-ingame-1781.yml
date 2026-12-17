@@ -1,11 +1,11 @@
-name: Check pre-cast hit node counts on both games and repeat with the same RNG
+name: Validate committed native, commercial box and funded shop skill handoffs
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: huracan
+  group: skill-reveal-1783
   cancel-in-progress: false
 jobs:
   review:
