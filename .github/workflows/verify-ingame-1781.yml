@@ -1,11 +1,11 @@
-name: Test the existing spell face pixel guard on both releases with six matching draws
+name: Trace a cold transformation reveal, replay its sampled members and verify texture hits
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: skill-pixels-1783
+  group: cold-1783-active-members
   cancel-in-progress: false
 jobs:
   review:
