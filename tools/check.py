@@ -10,17 +10,23 @@ def test(tag,case,marker,args=None,alias=None):
     path=root/'tests'/(case+'.gd')
     if not path.exists():shutil.copyfile(work/(tag+'-ref')/'tests'/(case+'.gd'),path)
     from re import findall
+    scanned={path}
     todo=[path]
     while todo:
         f=todo.pop()
         for rel in findall(r'res://(tests/[A-Za-z_0-9/]+\.gd)',f.read_text()):
             other=root/rel
             src=work/(tag+'-ref')/rel
-            if not other.exists() and src.is_file():
+            if src.is_file() and other not in scanned:
                 other.parent.mkdir(exist_ok=True,parents=True)
                 shutil.copyfile(src,other)
+                scanned.add(other)
                 todo.append(other)
-    ok,lines=launch(name,root,cli(case)+args,work/('session-'+tag+'-'+name))
+    try:ok,lines=launch(name,root,cli(case)+args,work/('session-'+tag+'-'+name))
+    except subprocess.TimeoutExpired as err:
+        print("PLAY timeout",name,flush=True)
+        ok=False
+        lines=(err.output or b'').decode('utf-8','ignore').splitlines()
     good=False
     if not ok:print("PLAY exit",case,[s[:210] for s in lines if "ERROR" in s][:5],flush=True)
     for line in lines:
@@ -37,11 +43,12 @@ def test(tag,case,marker,args=None,alias=None):
 
 
 pinned["trial"]="b1d084aedf3944037bc7b2179fec0a58b9d53a64"
+pinned["trial"]="f8f32a33d866e459b2f7f5884a43ccbcdc1f8ba6"
+stage("trial")
+ok=[test("trial","village_support_main_test","FIELD_UI52_RESULT",[])]
+ok.append(test("trial","skill_area_combat_main_test","SKILL_AREA_COMBAT_MAIN_RESULT",[]))
 stage("base")
-case="card_gacha_fusion_shortcut_main_test"
-raw=(work/'base-ref'/('tests/'+case+'.gd')).read_text()
-raw=raw[:raw.index('\tvar only:=')] + "\tvar doc:Dictionary=world.source_shop.inventory_tickets.document\n\tvar orig:Dictionary={}\n\tvar byname:Dictionary={}\n\tvar pools:Dictionary={}\n\tconst ROW79=preload(\"res://scripts/resources/current523_definition_rows.gd\")\n\tfor index:int in ROW79.row_count(\"ItemClass\"):\n\t\tvar rec79:=ROW79.row_at(\"ItemClass\",index)\n\t\tvar name79:=str(rec79.get(\"Name\",\"\"))\n\t\tif not name79.contains(\"최상급\") or not (\"뽑\" in name79 or \"카드팩\" in name79):continue\n\t\tvar i79:=int(rec79.ID)\n\t\tvar cat:=str(ROW79.row(\"ItemCategory\",int(rec79.CategoryID)).get(\"Name\",\"\"))\n\t\tvar spec79:Dictionary=doc.tickets.get(str(i79),{})\n\t\tvar g79:Dictionary=CASH.definition(i79)\n\t\tvar kind79:=str(g79.get(\"kind\",doc.unsupported.get(str(i79),\"missing\") if spec79.is_empty() else \"ticket\"))\n\t\tif rec79.TestItem:kind79=\"test\"\n\t\tvar key79:=cat+\"/\"+kind79\n\t\tvar values: Array=orig.get_or_add(key79,[])\n\t\tvalues.append(i79)\n\t\tbyname.get_or_add(name79,[]).append(i79)\n\t\tif not spec79.is_empty():\n\t\t\tvar plan: Dictionary=world.source_shop.inventory_tickets._candidates(spec79.grants,false)\n\t\t\tvar kind:=str(plan.get(\"category\",plan.get(\"reason\",plan.get(\"message\",\"unknown\"))))\n\t\t\tpools.get_or_add(kind,[]).append(i79)\n\tprint(\"PLAY_ALL \",byname.size())\n\tfor k:String in orig:\n\t\tfor j:int in range(0,orig[k].size(),80):print(\"PLAY_IDS \",k,\" \",orig[k].slice(j,j+80))\n\tfor k:String in pools:\n\t\tfor j:int in range(0,pools[k].size(),80):print(\"PLAY_PLAN \",k,\" \",pools[k].slice(j,j+80))\n\tfor k:String in byname:\n\t\tif \"팩\" in k or k.begins_with(\"최상급\"):print(\"PLAY_FAMILY \",k,\" \",byname[k].slice(0,18))\n\tvar ledger79:Dictionary={}\n\tfor row:Dictionary in world.item_db:\n\t\tvar label79:=str(row.get(\"name\",\"\"))\n\t\tif \"최상급\" in label79 and (\"뽑\" in label79 or \"카드팩\" in label79):\n\t\t\tvar key79:=str(row.get(\"source\",\"\"))\n\t\t\tledger79.get_or_add(key79,[]).append(row.get(\"source_item_class_id\",-1))\n\tfor k:String in ledger79:print(\"PLAY_LOCAL \",k,\" \",ledger79[k].size(),\" \",ledger79[k].slice(0,80))\n" +raw[raw.index('\tworld.queue_free()'):]
-(stages['base']/'tests/packs79.gd').write_text(raw)
-ok=test("base","packs79","GACHA_SHORTCUT_RESULT",[])
-print("PAIR_JOB",ok)
-assert ok
+shutil.copyfile(work/'trial-ref'/'tests/village_support_main_test.gd',stages['base']/'tests/village_support_main_test.gd')
+old=test("base","village_support_main_test","FIELD_UI52_RESULT",[])
+print("PAIR_JOB",ok,old)
+assert all(ok)
