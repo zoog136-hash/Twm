@@ -1,11 +1,11 @@
-name: Trace original skill rows from a populated village HUD through screen drags
+name: Identify native and localized top-tier packs and reproduce unavailable original offers
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: drop-pair-1783-84
+  group: drop-pair-1783-85
   cancel-in-progress: false
 jobs:
   review:
