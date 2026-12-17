@@ -1,11 +1,11 @@
-name: Compare multi-hit pool and node ownership on main and merged source
+name: Trace single hit and critical warmups with identical four-hit rolls
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: drop-pair-1783-67
+  group: drop-pair-1783-68
   cancel-in-progress: false
 jobs:
   review:
