@@ -7,13 +7,13 @@ pinned['body']='a7d67fe16a6359ecf9ec496020e91649c5650254'
 sys.path[:0] = [str(Path('tools/boot').resolve()),str(Path('tools/android').resolve())]
 import startup_ota, prepare_private_startup as prep, published_startup as pub, replay_published_startup as replay
 plain=work/'published.pck'
-apk=temp/'1781.apk'
+apk=temp/'1783.apk'
 subprocess.run(['unzip','-q',apk,'assets/*','-d',work],check=True)
 subprocess.run([engine,'--headless','--path','.', '--script','tools/android/pack_shell.gd','--',work/'assets',plain],check=True)
 ticket=replay.ticket_from(Path.cwd())
 pins=ticket['pin']
 assert pins['release_tag']=='startup-523.1779'
-raw=pub.read_apk_receipt(apk,'519526cd5124aa478f801a19457681cdcf2f66f8085278df1de0431ba1e94ce0',startup_ota.read_pack(plain))
+raw=pub.read_apk_receipt(apk,'04ec5d96947dc9bd65992658e034bceb9f12951aee915add9f6c5931592c2606',startup_ota.read_pack(plain))
 assert json.loads(raw)==pins and set(pub.selection_bindings(pack).values())=={pins['source']}
 
 stage('base')

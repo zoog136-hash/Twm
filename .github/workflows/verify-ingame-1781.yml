@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: zoog136-hash/-
-          ref: 778d0369ef36cea22129429c117dacc3117c1a4d
+          ref: a5006d1e50730011a0143b1f669c74cfad3d78dc
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -31,12 +31,12 @@ jobs:
         with:
           persist-credentials: false
           path: .review
-      - name: Read signed 1781 APK
+      - name: Read signed 1783 APK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api repos/zoog136-hash/-/releases/assets/894015171 -H 'Accept: application/octet-stream' > "$RUNNER_TEMP/1781.apk"
-          echo "519526cd5124aa478f801a19457681cdcf2f66f8085278df1de0431ba1e94ce0  $RUNNER_TEMP/1781.apk" | sha256sum -c
+          gh api repos/zoog136-hash/-/releases/assets/894664936 -H 'Accept: application/octet-stream' > "$RUNNER_TEMP/1783.apk"
+          echo "04ec5d96947dc9bd65992658e034bceb9f12951aee915add9f6c5931592c2606  $RUNNER_TEMP/1783.apk" | sha256sum -c
       - name: Read six pinned game parts and approved A2
         env:
           GH_TOKEN: ${{ github.token }}
