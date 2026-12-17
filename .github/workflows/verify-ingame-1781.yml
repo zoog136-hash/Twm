@@ -1,11 +1,11 @@
-name: Match registration by original layer offsets and compare explicitly typed map objects
+name: Cross-reference Aden scenery with NpcClass Sprite and extended map metadata
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: drop-pair-1783-103
+  group: drop-pair-1783-104
   cancel-in-progress: false
 jobs:
   review:
