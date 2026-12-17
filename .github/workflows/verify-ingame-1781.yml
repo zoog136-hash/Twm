@@ -1,4 +1,4 @@
-name: Trace authored area conditions and count live hits in 1783
+name: Verify status effects via original quickslot and compare damage on 1783
 on:
   push:
     branches: [validation/1781-ingame-review]
