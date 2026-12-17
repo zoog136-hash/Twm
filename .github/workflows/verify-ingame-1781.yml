@@ -1,11 +1,11 @@
-name: Compare HUD alone and identical per-phase counters on shipped 1783
+name: Check pre-cast hit node counts on both games and repeat with the same RNG
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: cards-1783
+  group: huracan
   cancel-in-progress: false
 jobs:
   review:
