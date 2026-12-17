@@ -187,12 +187,25 @@ func prep_ticket47(world:Node, ticket:int) -> void:
 '''
 def make_touch():
     src=base_src
-    src=replace(src,'\tvar packs:=draw_packs(world)','\tonly="변신"\n\tvar packs:=draw_packs(world)')
+    assert 'only in' in src
     src=replace(src,'\t\tawait exercise(world,key,category)','\t\tawait prep_ticket47(world,int(world._find_catalog_item_record(key).source_item_class_id))\n\t\tawait exercise(world,key,category)')
     src=replace(src,'else:await tap(point)','else:await tap_probe(point,category+"-1")')
     src=replace(src,'await tap(again)\n\t\t\tawait tap(again)','await tap_probe(again,category+"-2")\n\t\t\tawait tap(again)')
     src=replace(src,'await tap(again)\n\t\tawait frames(12)','await tap_probe(again,category+"-3")\n\t\tawait frames(12)')
     src=src.replace('await settled(window)','await observed_settle(window)')
+    src=replace(src,'\tworld.queue_free()',r'''	if kind47=="secondcold":
+		var scoped:Dictionary={}
+		for id: int in [91924,65212,89694,89714,89724]:
+			var offer:Dictionary=world.source_shop.catalog.market_offer(id)
+			if offer.is_empty():continue
+			var goods:Dictionary=world.source_shop._products(offer,1)
+			var items:Array=[]
+			for key:Variant in goods.get("source_items",{}):
+				var item_def:Dictionary=CASH.definition(int(key))
+				items.append([key,item_def.get("kind","other")])
+			scoped[id]=items.slice(0,4)
+		print("PLAY_SKILL_GOODS ",JSON.stringify(scoped))
+	world.queue_free()''')
     src+=extra
     src+="\nvar label_1781: String\nvar stamp_1781: int\nvar began_1781: int\nvar samples_1781: Array=[]\nfunc observe_frame() -> void:\n\tvar instant:=Time.get_ticks_usec()\n\tsamples_1781.append(instant-stamp_1781)\n\tstamp_1781=instant\nfunc observed_settle(window: RefCounted) -> bool:\n\tvar settled_ok:=await settled(window)\n\tif process_frame.is_connected(observe_frame):process_frame.disconnect(observe_frame)\n\tvar elapsed:=Time.get_ticks_usec()-began_1781\n\tvar visible: bool=window.is_open() and window._scene.is_visible_in_tree() and window.page_open() and window._pending_faces.is_empty()\n\tvar n:=samples_1781.size()\n\tif n>0:\n\t\tsamples_1781.sort()\n\t\tprint(\"PLAY_SETTLED \",label_1781,\" \",JSON.stringify({\"visible\":visible,\"done\":settled_ok,\"duration\":elapsed,\"n\":n,\"p95\":samples_1781[ceili(n*0.95)-1],\"max\":samples_1781[-1],\"gt16\":samples_1781.filter(func(a):return a>16000).size(),\"gt50\":samples_1781.filter(func(a):return a>50000).size()}))\n\tvar state: Dictionary=probe_world.hud.character_state\n\tvar check_state: Array=[probe_world.card_collections.totals,probe_world.card_collections._completed]\n\tfor field: String in [\"str\",\"dex\",\"max_hp\",\"max_mp\",\"attack\",\"defense\",\"level\",\"inventory_weight\",\"carried_points\",\"gold\",\"card_collection_bonuses\"]:check_state.append(state.get(field))\n\tprint(\"PLAY_OUTCOME \",label_1781,\" \",JSON.stringify(check_state).sha256_text().left(24))\n\treturn settled_ok and visible\n\nvar probe_world: Node\nconst PROBE=preload(\"res://scripts/boot/frame_hitch_log.gd\")\nfunc tap_probe(at: Vector2, label: String) -> void:\n\tPROBE._details.clear()\n\tsamples_1781.clear()\n\tstamp_1781=Time.get_ticks_usec()\n\tbegan_1781=stamp_1781\n\tlabel_1781=label\n\tprocess_frame.connect(observe_frame)\n\tvar t:=Time.get_ticks_usec()\n\tvar spans: Array=[]\n\ttouch(at,true)\n\tawait process_frame\n\tspans.append(Time.get_ticks_usec()-t)\n\tt=Time.get_ticks_usec()\n\ttouch(at,false)\n\tvar up:=Time.get_ticks_usec()-t\n\tvar stats: Dictionary=PROBE._details.duplicate(true)\n\tvar first:=0\n\tfor ix: int in 6:\n\t\tawait process_frame\n\t\tvar live: RefCounted=probe_world.hud.original_main_ui_controller.feature_window(\"card_gacha_result\")\n\t\tif first==0 and live!=null and live.is_open() and live._scene.is_visible_in_tree():first=Time.get_ticks_usec()-began_1781\n\t\tspans.append(Time.get_ticks_usec()-t)\n\t\tt=Time.get_ticks_usec()\n\t\tif ix==0 and not stats.has(\"card.ticket_reveal_setup\") and not stats.has(\"ui.window_configure\"):stats=PROBE._details.duplicate(true)\n\tprint(\"PLAY_RELEASE \",label,\" \",up,\" \",Engine.max_fps,\" \",first)\n\tvar summary: Dictionary={}\n\tfor k: String in stats:\n\t\tif k.begins_with(\"ui.window_\") or k.begins_with(\"ui.step_\") or k.begins_with(\"card.ticket_\") or k in [\"ui.scene_record_read\",\"ui.scene_scope\",\"hud.publish_stats\"]:\n\t\t\tsummary[k.get_slice(\".\",1)]=stats[k].slice(0,2)\n\tprint(\"PLAY_PHASE \",label,\" \",JSON.stringify(summary))\n\tvar view: RefCounted=probe_world.hud.original_main_ui_controller.feature_window(\"card_gacha_result\")\n\tif view!=null and view.is_open():\n\t\tvar ids: Array=[]\n\t\tfor card: Dictionary in view.results:ids.append(str(card.get(\"id\",card.get(\"name\",\"\"))))\n\t\tprint(\"PLAY_DEAL \",label,\" \",ids.size(),\" \",str(ids).sha256_text().left(16),\" \",probe_world.source_shop.inventory_tickets.random.state)\n\tprint(\"PLAY_CARD \",label,\" \",spans,\" \",JSON.stringify(summary))\n"
     src=replace(src,'\ttouch(at,false)','\tTAP47.p47_begin()\n\ttouch(at,false)')
@@ -210,7 +223,7 @@ def make_touch():
 make_touch()
 
 transcript={}
-args=['--only=ticket','--retry-pack','--native-retry','--quick']
+args=['--only=변신','--retry-pack','--native-retry','--quick']
 result=[test('base','touch47','GACHA_SHORTCUT_RESULT',args+['--probe=cold'],'cold')]
 def row(prefix):return next(x for x in transcript['cold'] if x.startswith(prefix))
 ticket=row('PLAY_PROFILE ').split()[2]
