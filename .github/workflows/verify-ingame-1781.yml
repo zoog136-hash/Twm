@@ -1,11 +1,11 @@
-name: Confirm both independent RNG streams and count bag publications on the real skill tap
+name: Test the existing spell face pixel guard on both releases with six matching draws
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: skill-rng-1783
+  group: skill-pixels-1783
   cancel-in-progress: false
 jobs:
   review:
