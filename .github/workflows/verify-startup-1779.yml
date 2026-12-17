@@ -1,11 +1,11 @@
-name: Verify 1779 private startup delivery
+name: Confirm approved APK and 1779 startup handoff
 on:
   push:
     branches: [validation/startup-523-1779]
 permissions:
   contents: read
 concurrency:
-  group: private-startup-523-1779
+  group: handoff-startup-523-1779
   cancel-in-progress: false
 jobs:
   review:
@@ -18,21 +18,19 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: zoog136-hash/-
-          ref: 78225fa1aefcb02c3e7bf4600d685a0c1712d854
+          ref: 311d3bb9b9b77a108b2c6a90d3db546206572b0a
           persist-credentials: false
-          filter: blob:none
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /*
-            !/docs/
-            /docs/.gdignore
-            /docs/ci/
-            !/assets/
-            !/external_map_packs/
+      - uses: actions/checkout@v4
+        with:
+          repository: zoog136-hash/-
+          ref: 78225fa1aefcb02c3e7bf4600d685a0c1712d854
+          path: .validation
+          persist-credentials: false
+          sparse-checkout: tools/validation
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          path: _job
+          path: .review
       - name: Read six pinned game parts and approved A2
         env:
           GH_TOKEN: ${{ github.token }}
@@ -55,7 +53,7 @@ jobs:
           fetch_part 866753761 21e42d4b4afcc6413060ebe085ddb8d0a4ee9e1126c57433414fa9db9a05931e 6
           fetch_part 868082578 aec16e19eafaca02e08ac4d261022074c46cf00e28feffe696469d0d52f7e1fe 7
       - name: Check every private member before cold reads
-        run: python3 tools/validation/game_inputs.py
+        run: python3 .validation/tools/validation/game_inputs.py
       - name: Install pinned Godot
         shell: bash
         run: |
@@ -63,8 +61,6 @@ jobs:
           curl -L --fail --retry 2 -o "$RUNNER_TEMP/godot.zip" https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
           unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
           chmod +x "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
-      - name: Prepare exact current map inputs
-        run: python3 tools/ci_core_map_pack.py --output "$RUNNER_TEMP/core-source-pack"
       - name: Read public 1778 and 1779 packs and current feed
         env:
           GH_TOKEN: ${{ github.token }}
@@ -74,28 +70,73 @@ jobs:
           gh api "repos/zoog136-hash/-/releases/assets/893659597" -H 'Accept: application/octet-stream' > "$RUNNER_TEMP/public-feed.json"
           gh api "repos/zoog136-hash/-/releases/assets/893659192" -H 'Accept: application/octet-stream' > "$RUNNER_TEMP/1779.apk"
           echo "f26b2a2de27132f8fe27724598f24dd6d7fe571cf33b3bdc326f3f6c032e550f  $RUNNER_TEMP/1779.apk" | sha256sum --check
-      - name: Recompile through the official pack and verify fresh and existing profiles
-        id: prepared
-        env:
-          PYTHONPATH: tools/validation
-          TWILIGHT_SOURCE_MAP_PACK: ${{ runner.temp }}/core-source-pack
-        run: |
-          python3 _job/tools/approved.py > "$RUNNER_TEMP/replay-pck.log" 2>&1 || { grep -E 'SEED_CHECK|^Traceback|^  File |Error:| exit [0-9]' "$RUNNER_TEMP/replay-pck.log" | tail -30; exit 1; }
-          grep '^SEED_CHECK' "$RUNNER_TEMP/replay-pck.log"
-      - name: Store exact reverified bytes as a writer-only draft
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: startup-523.1779
-          BUNDLE: ${{ steps.prepared.outputs.directory }}
+      - name: Use release export template and same Android toolchain
         run: |
           set -euo pipefail
-          cd "$BUNDLE"
-          sha256sum twilight523-startup-01.zip source523_seed.json > sums.txt
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/templates.tpz" "https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz"
+          tpl="$HOME/.local/share/godot/export_templates/4.7.2.stable"
+          mkdir -p "$tpl"
+          unzip -qj "$RUNNER_TEMP/templates.tpz" templates/android_release.apk templates/android_debug.apk -d "$tpl"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+          python3 tools/check_no_legacy_resources.py --root .
+          df -h .
+      - name: Configure Android SDK in Godot editor settings
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import os,re
+          p=Path.home()/'.config/godot/editor_settings-4.tres'
+          p.parent.mkdir(parents=True,exist_ok=True)
+          data=p.read_text() if p.exists() else '[gd_resource type="EditorSettings" format=3]\n\n[resource]\n'
+          if '[resource]' not in data:
+              data+='\n[resource]\n'
+          for key,value in [('export/android/android_sdk_path',os.environ['ANDROID_HOME']),('export/android/java_sdk_path',os.environ['JAVA_HOME'])]:
+              entry=key+' = "'+value.replace('\\','/')+'"'
+              reg=r'^'+re.escape(key)+r'\s*=.*$'
+              if re.search(reg,data,re.M):
+                  data=re.sub(reg,lambda _:entry,data,flags=re.M)
+              else:
+                  data+='\n'+entry+'\n'
+          p.write_text(data)
+          print('EDITOR_CONFIG_OK',p, 'bytes',p.stat().st_size)
+          for line in data.splitlines():
+              if line.startswith('export/android/'):print(line)
+          PY
+      - name: Verify reviewed private archive from draft by its original hash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=startup-523.1779
           repo="$GITHUB_REPOSITORY"
-          gh api "repos/$repo/releases?per_page=100" --paginate --jq '.[] | .tag_name' > "$RUNNER_TEMP/tags"
-          if grep -Fxq "$TAG" "$RUNNER_TEMP/tags"; then exit 1; fi
-          gh release create "$TAG" -R "$repo" --target bfaf1dabfb2437cea1e21aa7eeff11c06aca44cf --draft --title "523.1779 시작 데이터 (비공개 유지)" --notes "311d3bb9b9b77a108b2c6a90d3db546206572b0a, game-1c95db49 + A2. Keep draft. Do not publish ZIPs."
-          test "$(gh release view "$TAG" -R "$repo" --json isDraft -q .isDraft)" = true
-          gh release upload "$TAG" -R "$repo" twilight523-startup-01.zip source523_seed.json verification.json sums.txt
-          gh release view "$TAG" -R "$repo" --json isDraft,databaseId,assets -q '{draft:.isDraft,id:.databaseId,assets:[.assets[]|{name,size,digest,apiUrl}]}'
-          test "$(gh release view "$TAG" -R "$repo" --json isDraft -q .isDraft)" = true
+          for attempt in {1..35}; do
+            gh api "repos/$repo/releases?per_page=100" --paginate --jq '.[]|select(.tag_name=="startup-523.1779" and .draft==true)' > "$RUNNER_TEMP/draft.json"
+            if test -s "$RUNNER_TEMP/draft.json" && jq -e '.draft and ([.assets[]|select(.state=="uploaded")]|length==4)' "$RUNNER_TEMP/draft.json" > /dev/null; then break; fi
+            sleep 30
+          done
+          jq -e '.draft and .tag_name=="startup-523.1779" and (.assets|length==4)' "$RUNNER_TEMP/draft.json"
+          cd "$RUNNER_TEMP"
+          mkdir archive
+          for file in source523_seed.json twilight523-startup-01.zip; do
+            id=$(jq -er --arg f "$file" '.assets[]|select(.name==$f)|.id' draft.json)
+            gh api "repos/$repo/releases/assets/$id" -H 'Accept: application/octet-stream' > "archive/$file"
+            echo "PRIVATE_ASSET $id $file"
+          done
+          echo 'bd1ea6939c4dc3ac645d18066b3efb1abc56e478edf575272e4d7a6c1b3207b1  archive/twilight523-startup-01.zip' | sha256sum -c
+          echo '65011c6d3aad9e1cb9d9f680d5898aaa32c6951db9ffda27ba8bfbc01d71a32e  archive/source523_seed.json' | sha256sum -c
+      - name: Verify signed APK and prior OTA then attest the next build
+        run: |
+          trap 'if [ "$?" != 0 ]; then find "$RUNNER_TEMP/proof" -name "*.log" -exec grep -E "^(SCRIPT ERROR:|ERROR:|PRIVATE_STARTUP_INSTALL_FAIL|FULLSTARTUP_FAIL)" {} + | tail -12 | cut -c1-220; fi' EXIT
+          python3 -u .review/tools/handoff.py > "$RUNNER_TEMP/proof.log" 2>&1 || { grep -E '^(REVIEW|Traceback|  File |ERROR:|SCRIPT ERROR:|[A-Za-z]+Error:|published startup OTA:)' "$RUNNER_TEMP/proof.log" | tail -25; exit 1; }
+          grep '^REVIEW' "$RUNNER_TEMP/proof.log"
+      - name: Export only the validated public ticket metadata for review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git hash-object "$RUNNER_TEMP/public-ticket.json")" = "$(cat "$RUNNER_TEMP/accepted-id")"
+          jq -n --rawfile content "$RUNNER_TEMP/public-ticket.json" '{encoding:"utf-8",content:$content}' | gh api -X POST "repos/$GITHUB_REPOSITORY/git/blobs" --input - --jq '.sha' > "$RUNNER_TEMP/identity"
+          cmp "$RUNNER_TEMP/identity" "$RUNNER_TEMP/accepted-id"
+          echo "PUBLIC_TICKET $(cat "$RUNNER_TEMP/identity")"
