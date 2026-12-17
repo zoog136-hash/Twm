@@ -36,18 +36,19 @@ def test(tag,case,marker,args=None,alias=None):
                 import json as js
                 report=js.loads(line.split(" ",1)[1]).get("report",{})
                 print("PLAY hunt",tag,str(report)[:720],list(report.keys()),flush=True)
-        if line.startswith((marker,'AUTO_ROUTE_BENCH ','PLAY_','BODY_','SCENE_','ERROR:','SCRIPT ERROR')) or '_FAIL' in line:
+        if line.startswith((marker,'AUTO_ROUTE_BENCH ','PLAY_','GROUND_TRACK','BODY_','SCENE_','ERROR:','SCRIPT ERROR')) or '_FAIL' in line:
             print('PLAY',tag,name,line[:950],flush=True)
     print('PLAY result',tag,name,good,ok,flush=True)
     return good and ok
 
 
 pinned["trial"]="b1d084aedf3944037bc7b2179fec0a58b9d53a64"
-pinned["trial"]="9e1bb5f5fa205c3f196efe3093414604a0cd9b44"
-pinned["skill"]="ffcce20b0589c142fe12be08386d2a9eadeb389c"
+pinned["trial"]="732e6e2d4ac1d37e75e270321dc614c948834258"
 stage("trial")
-ok=[test("trial","card_gacha_fusion_shortcut_main_test","GACHA_SHORTCUT_RESULT",["--ticket-choices","--detail","--retry-pack","--native-retry","--quick"])]
-stage("skill")
-ok.append(test("skill","village_support_main_test","FIELD_UI52_RESULT",[]))
+ok=[]
+for typ in ['native','cooked']:
+    args=[] if typ=='native' else ['--expect-cooked','--twilight-cooked-actors='+str(pack/'cooked')]
+    ok.append(test("trial","monster_ground_main_test","GROUND_DONE",args,typ))
+ok.append(test("trial","target_body_main_test","BODY_TARGET_RESULT",[]))
 print("PAIR_JOB",ok)
 assert all(ok)

@@ -1,11 +1,11 @@
-name: Check isolated final 1785 ticket and skill candidates with UI52
+name: Exercise short and full field strides with raw and cooked coverage required
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: drop-pair-1783-94
+  group: drop-pair-1783-95
   cancel-in-progress: false
 jobs:
   review:
