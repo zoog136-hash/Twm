@@ -1,11 +1,11 @@
-name: Verify full stack storage and distinguish source skill grade metadata
+name: Check native and cooked actor ground motion and real town taps
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: drop-pair-1783-87
+  group: drop-pair-1783-88
   cancel-in-progress: false
 jobs:
   review:
