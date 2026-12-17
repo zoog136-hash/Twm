@@ -1,11 +1,11 @@
-name: Compare a real displayed NPC body tap against the legacy ground offset
+name: Compare full keypad grants with fractional overload and sufficient real slots
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: drop-pair-1783-96
+  group: drop-pair-1783-97
   cancel-in-progress: false
 jobs:
   review:
