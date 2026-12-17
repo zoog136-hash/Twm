@@ -128,6 +128,11 @@ extra="""
 		"aden":world.current523_aden_source_active(),
 		"save":ProjectSettings.globalize_path(world.save_path()),
 		"inventory":world.inventory.size(),
+		"identity":str(world.character_display_name).sha256_text(),
+		"gold":world.gold,
+		"quickslots":JSON.stringify(world.quickslots,"",true,true).sha256_text(),
+		"equipment_slots":JSON.stringify(world.equipped_items,"",true,true).sha256_text(),
+		"inventory_data":JSON.stringify(world.inventory,"",true,true).sha256_text(),
 		"pins":cfg.build_pins(expected_source).size(),
 		"first_trial_archive_allowed":not cfg.installation_pin(expected_source,int(OS.get_environment("MEASURE_LENGTH")),OS.get_environment("MEASURE_HASH")).is_empty()
 	}
@@ -180,28 +185,32 @@ def measure(profile,install,name,first,updated):
             assert raw['sha256']==ota.sha256(binary)
             values[k]=(raw['key'],raw['sha256'])
     note("key comparison",name,len(values),[k for k in REQUIRED if values.get(k,('', ''))[0]!=rows[k]['key']], "digest changes",[k for k in REQUIRED if values.get(k,('', ''))[1]!=rows[k]['sha256']])
-    return save,datafile,{k:obs[k] for k in ('equipment','weights','bindings','boxes','inventory')},values
-profile=work/'existing'
-env1=profile_env(profile)
-install=profile/'install'
-prep.stage_selection(source,install)
-result=profile/'chooser.json'
-settings=dict(env1,TWILIGHT_PREPARED_ARCHIVES=json.dumps([str(bundle/'twilight523-startup-01.zip')]),
-              TWILIGHT_PREPARED_SOURCE_KEY=src,TWILIGHT_ENTRY_RESULT=str(result))
-out,wall=prep.run_game(engine,old,chooser,install,profile,settings,650)
-receipt=json.loads(result.read_bytes())
-assert receipt['ok'] and receipt['archives']==1 and set(receipt['models'])==set(rows)
-assert prep.installed_selection(source)==prep.installed_selection(install)
-
-note('approved chooser',len(receipt['models']))
-save,before,prior,oldmodels=measure(profile,install,'official',True,False)
+    note('direct cold builds',name,sorted(duplicates))
+    return save,datafile,{k:obs[k] for k in ('equipment','weights','bindings','boxes','inventory','identity','gold','quickslots','equipment_slots','inventory_data')},values
+def isolated(name):
+    profile=work/name
+    env1=profile_env(profile)
+    install=profile/'install'
+    prep.stage_selection(source,install)
+    if (install/'startup_bakes').exists():(install/'startup_bakes').rename(profile/'excluded-cache')
+    assert prep.installed_selection(source)==prep.installed_selection(install)
+    return profile,install,env1
+def stage_local(profile,env1):
+    staged=ota.run_startup_tool(engine,old,'stage_startup_ota',[local_feed,candidate],profile,env1,350)
+    assert 'STARTUP_OTA_STAGED '+digest+'\n' in staged
+profile,install,env1=isolated('reference')
+save,before,prior,oldmodels=measure(profile,install,'official-cold',True,False)
 assert len(oldmodels)==9
-staged=ota.run_startup_tool(engine,old,'stage_startup_ota',[local_feed,candidate],profile,env1,350)
-assert 'STARTUP_OTA_STAGED '+digest+'\n' in staged
-assert ota.sha256(save)==before
-note('staging preserved profile save',digest)
-a,b,c,newmodels=measure(profile,install,'upgrade',False,True)
-note('retention','same path',a==save,'same bytes',before==b,'same content',prior==c)
-x,y,z,repeat=measure(profile,install,'restart',False,True)
-assert a==x==save and prior==c==z and repeat==newmodels
-note("finish",len(repeat),len([k for k in REQUIRED if oldmodels[k]==newmodels.get(k)]))
+a,b,v,wm=measure(profile,install,'official-warm',False,False)
+note('baseline save',a==save,b==before,[k for k in prior if prior[k]!=v[k]])
+stage_local(profile,env1)
+assert b==ota.sha256(save)
+x,y,z,repeat=measure(profile,install,'upgrade',False,True)
+note('transition save',x==a,y==b,[k for k in v if v[k]!=z[k]])
+j,e,t,rt=measure(profile,install,'restart',False,True)
+note('restart save',j==x,e==y,[k for k in t if t[k]!=z[k]])
+fresh,clean,env2=isolated('independent')
+stage_local(fresh,env2)
+q,u,d,newmodels=measure(fresh,clean,'ordinary-cold',True,True)
+note('direct comparison',sorted(k for k in REQUIRED if oldmodels.get(k)!=newmodels.get(k)),[k for k in d if d[k]!=prior[k]])
+assert oldmodels==wm==repeat==rt==newmodels and x==a==save==j and t==z==v
