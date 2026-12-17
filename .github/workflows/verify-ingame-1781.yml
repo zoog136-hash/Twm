@@ -1,11 +1,11 @@
-name: Validate committed native, commercial box and funded shop skill handoffs
+name: Compare 1783 native and commercial skill pack deal from the same tap boundary
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: skill-reveal-1783
+  group: skill-pairs-1783
   cancel-in-progress: false
 jobs:
   review:
