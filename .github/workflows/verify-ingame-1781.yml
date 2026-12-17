@@ -1,11 +1,11 @@
-name: Verify combined skills and exact original window actions
+name: Trace original level playback after first and repeated kills
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: drop-pair-1783-64
+  group: drop-pair-1783-65
   cancel-in-progress: false
 jobs:
   review:
