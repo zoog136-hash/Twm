@@ -1,11 +1,11 @@
-name: Trace the cold Aden idle queue in the original field after loading runs out of time
+name: Verify the award texture against independent Cocos conversion for all six seeds
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: drop-metrics-1783
+  group: check-37841
   cancel-in-progress: false
 jobs:
   review:
