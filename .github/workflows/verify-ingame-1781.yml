@@ -1,11 +1,11 @@
-name: Check committed inventory after every draw and final pack exhaustion
+name: Trace the cold Aden idle queue in the original field after loading runs out of time
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: skill-visible-bag
+  group: drop-metrics-1783
   cancel-in-progress: false
 jobs:
   review:
