@@ -1,11 +1,11 @@
-name: Compare pinned level feedback and native cooked effects on Aden deaths
+name: Compare multi-hit pool and node ownership on main and merged source
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: drop-pair-1783-66
+  group: drop-pair-1783-67
   cancel-in-progress: false
 jobs:
   review:
