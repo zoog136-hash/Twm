@@ -36,27 +36,85 @@ def test(tag,case,marker,args=None,alias=None):
     return good and ok
 
 
-pinned['stone']='b5e0120f001e83a58bf892c0e065872af21315f5'
-stage('stone')
-src=work/'stone-ref'
-installed=pack/'ui'/'original_ui.json'
-assert hashlib.sha256(installed.read_bytes()).hexdigest()=='5cfa18bb592e9aeacbf1a2ea2a6a79e706c006c4b6318a9b10cf38da980b5be2'
-old=json.loads(installed.read_bytes())
-entries=temp/'entries.txt'
-entries.write_text('\n'.join(old['entries'])+'\n')
-private=temp/'extended'
-subprocess.run([sys.executable,'tools/ui/build_client523_main_ui_pack.py','--source-index',temp/'restored.json','--extra-members',entries,'--output',private],check=True,cwd=src)
-new=json.loads((private/'original_ui.json').read_bytes())
-sig=hashlib.sha256((private/'original_ui.json').read_bytes()).hexdigest()
-print('PLAY BUILD',sig,[(k,len(old[k]),len(new[k]),len(set(old[k])-set(new[k]))) for k in ['scenes','files','atlases']],flush=True)
-print('PLAY added',sorted(set(new['files'])-set(old['files']))[:10],flush=True)
-for k in ['files','atlases']:
-    assert all(new[k].get(name)==v for name,v in old[k].items())
-assert not set(old['scenes'])-set(new['scenes'])
-assert all('UI/DominationStone/'+name+'.csb' in new['scenes'] for name in ['DominationStone_Tab_Dismantle','DominationStone_DismantleBox'])
-os.environ["TWILIGHT_DISPOSABLE_DOMINATION_TEST"]="1"
-ok=test("stone","domination_stone_test","DOMINATION_STONE_RESULT",[])
-ok=test("stone","original_ui_domination_inventory_test","ORIGINAL_UI_DOMINATION_INVENTORY_RESULT",[]) and ok
-def cli(case):return ['--fixed-fps','60','--script','res://tests/'+case+'.gd','--','--source523-pack='+str(pack),'--pack='+str(private),'--from-map']
-ok=test("stone","domination_dismantle_main_test","DOMINATION_DISMANTLE_RESULT",["--source-ui="+str(private),"--source-ui-sha256="+sig]) and ok
-assert ok
+def measure(key):
+    root=stages[key]
+    src=Path('tests/card_gacha_fusion_shortcut_main_test.gd').read_text()
+    src=src.replace('await frames(20)\n\tworld.hud.card_fusion_requested','await frames(20)\n\tseed(1781)\n\tworld.hud.card_fusion_requested')
+    src=src.replace('else:await tap(point)','else:await tap_probe(point,category+"-1")').replace('await tap(again)\n\t\t\tawait tap(again)','await tap_probe(again,category+"-2")\n\t\t\tawait tap(again)').replace('await tap(again)\n\t\tawait frames(12)','await tap_probe(again,category+"-3")\n\t\tawait frames(12)')
+    src=src.replace('seed(1781)','seed(1781)\n\tworld.source_shop.inventory_tickets.random.seed=1781\n\tprobe_world=world')
+    src=src.replace('print("BAG_LAST "', 'print("PLAY_SAVED ",category," ",world.source_shop.inventory_tickets.random.state," ",int(world.inventory.get("다이아",0))-diamond)\n\t\tprint("BAG_LAST "')
+    src=src.replace('await settled(window)','await observed_settle(window)')
+    src+="""
+var label_1781: String
+var stamp_1781: int
+var began_1781: int
+var samples_1781: Array=[]
+func observe_frame() -> void:
+    var instant:=Time.get_ticks_usec()
+    samples_1781.append(instant-stamp_1781)
+    stamp_1781=instant
+func observed_settle(window: RefCounted) -> bool:
+    var settled_ok:=await settled(window)
+    if process_frame.is_connected(observe_frame):process_frame.disconnect(observe_frame)
+    var elapsed:=Time.get_ticks_usec()-began_1781
+    var visible: bool=window.is_open() and window._scene.is_visible_in_tree() and window.page_open() and window._pending_faces.is_empty()
+    var n:=samples_1781.size()
+    if n>0:
+        samples_1781.sort()
+        print("PLAY_SETTLED ",label_1781," ",JSON.stringify({"visible":visible,"done":settled_ok,"duration":elapsed,"n":n,"p95":samples_1781[ceili(n*0.95)-1],"max":samples_1781[-1],"gt16":samples_1781.filter(func(a):return a>16000).size(),"gt50":samples_1781.filter(func(a):return a>50000).size()}))
+    var state: Dictionary=probe_world.hud.character_state
+    var check_state: Array=[probe_world.card_collections.totals,probe_world.card_collections._completed]
+    for field: String in ["str","dex","max_hp","max_mp","attack","defense","level","inventory_weight","carried_points","gold","card_collection_bonuses"]:check_state.append(state.get(field))
+    print("PLAY_OUTCOME ",label_1781," ",JSON.stringify(check_state).sha256_text().left(24))
+    return settled_ok and visible
+
+var probe_world: Node
+const PROBE=preload("res://scripts/boot/frame_hitch_log.gd")
+func tap_probe(at: Vector2, label: String) -> void:
+    PROBE._details.clear()
+    samples_1781.clear()
+    stamp_1781=Time.get_ticks_usec()
+    began_1781=stamp_1781
+    label_1781=label
+    process_frame.connect(observe_frame)
+    var t:=Time.get_ticks_usec()
+    var spans: Array=[]
+    touch(at,true)
+    await process_frame
+    spans.append(Time.get_ticks_usec()-t)
+    t=Time.get_ticks_usec()
+    touch(at,false)
+    var up:=Time.get_ticks_usec()-t
+    var stats: Dictionary=PROBE._details.duplicate(true)
+    for ix: int in 6:
+        await process_frame
+        spans.append(Time.get_ticks_usec()-t)
+        t=Time.get_ticks_usec()
+        if ix==0 and not stats.has("card.ticket_reveal_setup") and not stats.has("ui.window_configure"):stats=PROBE._details.duplicate(true)
+    print("PLAY_RELEASE ",label," ",up," ",Engine.max_fps)
+    var summary: Dictionary={}
+    for k: String in stats:
+        if k.begins_with("ui.window_") or k.begins_with("ui.step_") or k.begins_with("card.ticket_") or k in ["ui.scene_record_read","ui.scene_scope","hud.publish_stats"]:
+            summary[k.get_slice(".",1)]=stats[k].slice(0,2)
+    var view: RefCounted=probe_world.hud.original_main_ui_controller.feature_window("card_gacha_result")
+    if view!=null and view.is_open():
+        var ids: Array=[]
+        for card: Dictionary in view.results:ids.append(str(card.get("id",card.get("name",""))))
+        print("PLAY_DEAL ",label," ",ids.size()," ",str(ids).sha256_text().left(16)," ",probe_world.source_shop.inventory_tickets.random.state)
+    print("PLAY_CARD ",label," ",spans," ",JSON.stringify(summary))
+""".replace("    ","\t")
+    (root/'tests/ticket_1781.gd').write_text(src)
+    return test(key,"ticket_1781","GACHA_SHORTCUT_RESULT",["--retry-pack","--native-retry","--quick"])
+
+
+
+pinned["trial"]="cb3f223742e214080787e6d437531dd3b8657c3c"
+for key in ("base","trial"):stage(key)
+for key in ("base","trial"):
+    assert measure(key)
+for key in ("trial","base"):
+    assert test(key,"ticket_1781","GACHA_SHORTCUT_RESULT",["--retry-pack","--native-retry","--quick"],"repeat")
+test("trial","native_option_awakening_test","NATIVE_OPTION_AWAKENING_RESULT",[])
+test("trial","card_collection_incremental_test","CARD_COLLECTION_INCREMENTAL_RESULT",[])
+assert test("trial","source523_ticket_hud_publish_test","SOURCE523_TICKET_HUD_PUBLISH_RESULT",[])
+assert test("trial","card_gacha_fusion_shortcut_main_test","GACHA_SHORTCUT_RESULT",["--retry-pack","--native-retry","--quick","--block-retry"])
