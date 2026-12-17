@@ -1,11 +1,11 @@
-name: Confirm actual far-body taps at both merchants using the final tracked test
+name: Cross-check covers and object footprints across the installed Aden field
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: drop-pair-1783-99
+  group: drop-pair-1783-100
   cancel-in-progress: false
 jobs:
   review:
