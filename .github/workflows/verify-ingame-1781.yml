@@ -1,11 +1,11 @@
-name: Compare verified live cooked draw states with native layer registration
+name: Profile large selections and split weighted inventory input with AUTO
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: world-inputs-117
+  group: private-box-118
   cancel-in-progress: false
 jobs:
   review:
