@@ -1,11 +1,11 @@
-name: Review current Aden purchase, sale, selection, crafting, order, chaos, inventory and Kent flows
+name: Replay the live Aden idle queue after actual field regions have admitted actors
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: check-1783-paths
+  group: drop-actor-1783
   cancel-in-progress: false
 jobs:
   review:
