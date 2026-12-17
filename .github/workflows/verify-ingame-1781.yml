@@ -1,11 +1,11 @@
-name: Trace physical draw after ticket choice through the bag Use button
+name: Exercise independent weighted rolls through the full physical stack keypad
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: drop-pair-1783-90
+  group: drop-pair-1783-91
   cancel-in-progress: false
 jobs:
   review:
