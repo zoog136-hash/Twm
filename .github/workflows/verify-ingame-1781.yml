@@ -1,11 +1,11 @@
-name: Measure graph discovery reuse across the 1785 idle queue and first kills
+name: Check 1785 live target admission order during quiet frames and attack
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: drop-pair-1783-74
+  group: drop-pair-1783-75
   cancel-in-progress: false
 jobs:
   review:
