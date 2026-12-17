@@ -1,11 +1,11 @@
-name: Separate cold table reads and graph work in Aden
+name: Compare sliced original item joins on the same 21 kinds
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: drop-pair-1783-55
+  group: drop-pair-1783-56
   cancel-in-progress: false
 jobs:
   review:
