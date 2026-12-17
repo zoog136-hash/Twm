@@ -55,14 +55,30 @@ def test(tag,case,marker,args=None,alias=None):
     print('PLAY result',tag,name,good,ok,flush=True)
     return good and ok
 
-pinned['after']='4a5d28680ee238801a557f3e85ea802bf28eb044'
+stage("base")
+shutil.copyfile('.validation/tools/validation/kent_source.gd',stages['base']/'tests/kent_source.gd')
+for asset in pack.rglob("original_ui.json"):
+    content=asset.read_bytes()
+    print("PLAY UI52",hashlib.sha256(content).hexdigest(),{k:content.count(k.encode()) for k in ['Tab_Dismantle','DismantleBox','Domination']},flush=True)
 results={}
-for tag in ['base','after']:
-    stage(tag)
-    shutil.copyfile('.review/tools/floor.gd',stages[tag]/'tests/floor_probe.gd')
-    results[tag+'-frame']=test(tag,'floor_probe','PLAY_DONE')
-    results[tag+'-hunt']=test(tag,'auto_hunt_busy_field_profile_test','AUTO_HUNT_PROFILE_RESULT')
-for case,marker in [('hud_pickup_nearby_test','HUD_PICKUP_NEARBY_RESULT'),('field_hotspot_landing_main_test','HUNT_LIVE_RESULT'),('ground_pickup_shortlist_test','GROUND_PICKUP_SHORTLIST_RESULT')]:
-    results[case]=test('after',case,marker)
+for name,marker in {
+    'merchant_cart_weight_main_test':'MERCHANT_CART_WEIGHT_RESULT',
+    'hero_buyback523_test':'HERO_BUYBACK_RESULT',
+    'world_tree_craft_main_test':'WORLD_TREE_CRAFT_RESULT',
+    'bag_box_quantity_main_test':'BAG_BOX_QUANTITY_RESULT',
+    'shop_bag_openings_main_test':'BAG_BOX_QUANTITY_RESULT',
+    'field_hotspots523_test':'FIELD_HOTSPOTS_RESULT',
+    'kent_source':'KENT_SOURCE_RESULT',
+    'order_equipment_main_test':'ORDER_EQUIPMENT_RESULT',
+
+    'source_inventory_sort_main_test':'SOURCE_INVENTORY_SORT_MAIN_RESULT',
+    'card_gacha_fusion_shortcut_main_test':'GACHA_SHORTCUT_RESULT',
+}.items():
+    try:
+        args=['--retry-pack','--native-retry','--quick'] if name.startswith('card_gacha') else None
+        results[name]=test("base",name,marker,args)
+    except Exception:
+        traceback.print_exc()
+        results[name]=False
 print('PLAY final',results,flush=True)
 assert all(results.values())

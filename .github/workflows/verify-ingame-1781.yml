@@ -1,11 +1,11 @@
-name: Paired 1781 hunting and ground interaction replay
+name: Verify current UI paths on 1781
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: audit-1781-play
+  group: audit-1781-actions
   cancel-in-progress: false
 jobs:
   review:
