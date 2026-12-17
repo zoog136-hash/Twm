@@ -1,205 +1,68 @@
-"""Reproduce only the release tool's signed, hash-only handoff, outside game checkout."""
+import subprocess, os, sys, json, hashlib, traceback, shutil
 from pathlib import Path
-from collections import Counter
-import json, os, sys, re, subprocess, zipfile
-root=Path.cwd()
-sys.path[:0]=[str(root/'tools/android'),str(root/'tools/boot')]
-import published_startup as publish
-import replay_published_startup as replay
-import startup_ota as ota
-import prepare_private_startup as prep
-from build_startup_bakes import REQUIRED
-tmp=Path(os.environ['RUNNER_TEMP'])
-work=tmp/'proof'
-work.mkdir()
-source=tmp/'source523'
-bundle=tmp/'archive'
-pin=bundle/'source523_seed.json'
-engine=str(tmp/'Godot_v4.7.2-stable_linux.x86_64')
-version=subprocess.check_output([engine,'--version'],text=True).strip()
-commit='32c3e6079be1e04fa33d36bb8589bca3349e9f7a'
-assert subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()==commit
-def note(*v):
-    print('REVIEW',*v,flush=True)
-def run(*args,**kw):
-    subprocess.run(args,timeout=1800,check=True,**kw)
-def stamp(code):
-    p=root/'export_presets.cfg'
-    text=re.sub(r'^version/code=.*$',f'version/code={code}',p.read_text(),flags=re.M)
-    p.write_text(re.sub(r'^version/name=.*$',f'version/name="523.{code}"',text,flags=re.M))
-    g=root/'project.godot'
-    text=re.sub(r'^config/version=.*\n','',g.read_text(),flags=re.M)
-    g.write_text(text.replace('[application]\n',f'[application]\nconfig/version="523.{code}"\n',1))
-    run('python3','tools/android/update_pack.py','build-info','--version-code',str(code),'--version-name',f'523.{code}','--commit',commit,'--godot-version',version)
-def shell(path):
-    tools=Path(os.environ['ANDROID_HOME'])/'build-tools/36.0.0'
-    cert=subprocess.check_output([tools/'apksigner','verify','--print-certs',path],text=True)
-    digest=re.findall(r'Signer #\d+ certificate SHA-256 digest: ([0-9a-f]{64})',cert)
-    assert len(digest)==1
-    run(tools/'zipalign','-c','-P','16','4',path)
-    dest=work/path.stem
-    dest.mkdir()
-    run('unzip','-q',path,'assets/*','-d',dest)
-    runtime=dest/'shell.pck'
-    run(engine,'--headless','--path',root,'--script','tools/android/pack_shell.gd','--',dest/'assets',runtime)
-    receipt=publish.read_apk_receipt(path,ota.sha256(path),ota.read_pack(runtime))
-    note('signed',path.name,ota.sha256(path),digest,ota.sha256(runtime))
-    return runtime,digest,receipt
-previous=tmp/'twilight-update-1785.pck'
-feed=tmp/'update.json'
-official=ota.official_identity(feed,previous)
-assert official['commit']=='b1d084aedf3944037bc7b2179fec0a58b9d53a64' and official['version_code']==1785 and official['pck_sha256']=='86e5e15bc478632fc94a144a0275db0963a46ceb90f39e3a503cf4423ee8c5fc'
-pub=ota.read_pack(previous,capture=replay.capture)
-src=json.loads(pin.read_bytes())['source']
-assert set(publish.selection_bindings(source).values())=={src}
-clean=work/'clean'
-prep.stage_selection(source,clean)
-(clean/'startup_bakes').rename(work/'prior-index')
-assert prep.installed_selection(source)==prep.installed_selection(clean)
-# Restore the exact importer input recorded by the checked public PCK.
-(root/replay.PRODUCER_IMPORT).write_bytes(pub.metadata[replay.PRODUCER_IMPORT])
-run(engine,'--headless','--editor','--path',root,'--import')
-translations=['data/lineagem_base508/monster_full/monster_missing_members.'+ext+'.translation' for ext in ('bytes','name','crc32')]
-run('git','restore','--worktree','--',*translations)
-stamp(1785)
-old,signer,oldpin=shell(tmp/'TWILIGHT.apk')
-assert ota.pack_build(ota.read_pack(old))==ota.pack_build(pub) and json.loads(oldpin)==dict(json.loads(pin.read_bytes()),release_tag='startup-523.1779')
-env=dict(os.environ)
-# Use only the game's checked-in public playtest signing configuration.
-for line in (root/'.github/workflows/twilight-android-playtest-apk.yml').read_text().splitlines():
-    row=re.fullmatch(r'\s*echo "(GODOT_ANDROID_KEYSTORE_RELEASE_\w+)=(.*)" >> "\$GITHUB_ENV"',line)
-    if row: env[row[1]]=row[2].replace('$GITHUB_WORKSPACE',str(root))
-assert all(env.get('GODOT_ANDROID_KEYSTORE_RELEASE_'+field) for field in ['PATH','USER','PASSWORD'])
-apk=work/'prepared.apk'
-run(engine,'--headless','--path',root,'--export-release','Android',apk,env={**env,prep.SEED_ENV:str(pin)})
-prepared,cert,embedded=shell(apk)
-assert cert==signer and embedded==pin.read_bytes()
-assert ota.pack_build(ota.read_pack(prepared))["compat_key"]==ota.pack_build(pub)["compat_key"]
-# The existing tools/android/reseal.sh builds the proof against the clean
-# prepared shell's own feed. The real shipping APK is used below for each OTA.
-shell_feed=work/'prepared-feed.json'
-run('python3','tools/android/update_pack.py','feed','--pack',prepared,'--base-url','https://example.invalid','--output',shell_feed)
-stamp(1786)
-candidate=work/'verified.pck'
-status=work/'status.json'
-run('python3','tools/android/published_startup.py','--godot',engine,'--root',root,'--prepared-apk',apk,
-    '--prepared-apk-sha256',ota.sha256(apk),'--android-shell',prepared,'--previous-feed',shell_feed,
-    '--previous-pack',prepared,'--archive-dir',bundle,'--release-tag','startup-523.1779',
-    '--selection',src+'='+str(clean),'--output',candidate,'--status',status,'--timeout','1500')
-result=json.loads(status.read_bytes())
-note('verification',result)
-assert result['status']=='included'
-ticket=tmp/'public-ticket.json'
-run('python3','tools/android/replay_published_startup.py','seal','--verified',candidate,'--status',status,'--output',ticket)
-checked=json.loads(ticket.read_bytes())
-replay.validate_ticket(checked)
-assert replay.source_tree(root)==checked['source_tree_sha256']
-assert checked['producer_import']==(root/replay.PRODUCER_IMPORT).read_text()
-assert checked['pin']==dict(json.loads(pin.read_bytes()),release_tag='startup-523.1779')
-rows=next(iter(checked['proof']['sources'][src].values()))
-assert REQUIRED<=rows.keys() and len(rows)==445 and checked['pin']==json.loads(oldpin)
-note('proof',len(rows),'keys',sum(v['key']==v['previous_key'] for v in rows.values()),'mandatory',len(REQUIRED),checked['runtime_sha256'])
-# Prove chooser installation against the signed shipping APK as a mounted OTA.
-# The published branch keeps accepted entries under _installed_reuse.
-chooser=work/'verify_choice.gd'
-installer=(root/'tools/boot/verify_private_startup_install.gd').read_text()
-assert installer.count('STARTUP._prepared_files.keys()')==1
-chooser.write_text(installer.replace('STARTUP._prepared_files.keys()','STARTUP._installed_reuse.keys()'))
-pin1=checked['pin']['archives'][0]
-digest=ota.sha256(candidate)
-local_feed=work/'next.json'
-record=ota.pack_build(ota.read_pack(candidate))
-record.update(file=f"twilight-update-{record['version_code']}.pck",sha256=digest,size=candidate.stat().st_size,url='https://example.invalid/twilight-update.pck')
-local_feed.write_bytes(ota.encode(record))
-stock=(root/'tools/boot/benchmark_full_startup.gd').read_text()
-needle='\n\t_write()\n\nfunc _probe_movement'
-assert stock.count(needle)==1
-extra="""
-	var live_shop: Object = world.source_shop
-	var view: Dictionary = {}
-	for code: Variant in live_shop._bindings:
-		var product: Dictionary = live_shop._bindings[code]
-		var record: Dictionary = product.get("record",{})
-		view[code]=[product.get("name",""),record.get("sourceId",""),record.get("grade",""),record.get("weight",-1),record.get("desc","")]
-	var cash: Variant=load("res://scripts/shop/source523_cash_packages.gd")
-	var cfg: Variant=load("res://scripts/boot/startup_bake_pack.gd")
-	var observed: Dictionary={
-		"equipment":world.patch523_equipment.digest,
-		"weight_count":world.item_weight_index.size(),
-		"weights":JSON.stringify(world.item_weight_index,"",true,true).sha256_text(),
-		"bindings":JSON.stringify(view,"",false,true).sha256_text(),
-		"count":view.size(),
-		"boxes":JSON.stringify(cash._definitions,"",true,true).sha256_text(),
-		"aden":world.current523_aden_source_active(),
-		"save":ProjectSettings.globalize_path(world.save_path()),
-		"inventory":world.inventory.size(),
-		"pins":cfg.build_pins(expected_source).size(),
-		"first_trial_archive_allowed":not cfg.installation_pin(expected_source,int(OS.get_environment("MEASURE_LENGTH")),OS.get_environment("MEASURE_HASH")).is_empty()
-	}
-	print("CHECK_PRODUCTS ",JSON.stringify(observed))"""
-probe=work/'measure_public.gd'
-probe.write_text(stock.replace(needle,extra+needle))
+from replay_523 import stage, engine, stages, work, temp, pack, pinned, launch, cli
+pinned['base']='b1d084aedf3944037bc7b2179fec0a58b9d53a64'
+
+def test(tag,case,marker,args=None,alias=None):
+    root=stages[tag]
+    name=alias or case
+    if args is None:args=json.loads(Path('tools/ci_source523_pack_checks.json').read_bytes())['checks'].get(case,{}).get('args',[])
+    path=root/'tests'/(case+'.gd')
+    if not path.exists():shutil.copyfile(work/(tag+'-ref')/'tests'/(case+'.gd'),path)
+    from re import findall
+    scanned={path}
+    todo=[path]
+    while todo:
+        f=todo.pop()
+        for rel in findall(r'res://(tests/[A-Za-z_0-9/]+\.gd)',f.read_text()):
+            other=root/rel
+            src=work/(tag+'-ref')/rel
+            if src.is_file() and other not in scanned:
+                other.parent.mkdir(exist_ok=True,parents=True)
+                shutil.copyfile(src,other)
+                scanned.add(other)
+                todo.append(other)
+    try:ok,lines=launch(name,root,cli(case)+args,work/('session-'+tag+'-'+name))
+    except subprocess.TimeoutExpired as err:
+        print("PLAY timeout",name,flush=True)
+        ok=False
+        lines=(err.output or b'').decode('utf-8','ignore').splitlines()
+    good=False
+    if not ok:print("PLAY exit",case,[s[:210] for s in lines if "ERROR" in s][:5],flush=True)
+    for line in lines:
+        if line.startswith(marker) and 'skip_reason' not in line:
+            good=True
+            if marker.startswith("AUTO_HUNT_PROFILE"):
+                import json as js
+                report=js.loads(line.split(" ",1)[1]).get("report",{})
+                print("PLAY hunt",tag,str(report)[:720],list(report.keys()),flush=True)
+        if line.startswith((marker,'AUTO_ROUTE_BENCH ','PLAY_','BODY_','SCENE_','ERROR:','SCRIPT ERROR')) or '_FAIL' in line:
+            print('PLAY',tag,name,line[:950],flush=True)
+    print('PLAY result',tag,name,good,ok,flush=True)
+    return good and ok
 
 
-def profile_env(folder):
-    (folder/'cache').mkdir(parents=True,exist_ok=True)
-    return dict(os.environ,XDG_DATA_HOME=str(folder/'data'),XDG_CACHE_HOME=str(folder/'cache'),XDG_CONFIG_HOME=str(folder/'config'))
-def measure(profile,install,name,first,updated):
-    opts=profile/'opts.json'
-    result=profile/(name+'.json')
-    opts.write_text(json.dumps(prep.make_options(install)))
-    game=dict(profile_env(profile),TWILIGHT_ENTRY_OPTIONS=str(opts),TWILIGHT_ENTRY_RESULT=str(result),
-          TWILIGHT_FULLSTARTUP_CONDITION='first' if first else 'next',TWILIGHT_BAKE_DISK_REQUIRED='1',
-          TWILIGHT_FULLSTARTUP_MOVEMENT_PROBE='1',TWILIGHT_FULLSTARTUP_BAG_PROBE='1',
-          TWILIGHT_EXPECT_STARTUP_OTA_SHA=digest if updated else '',TWILIGHT_EXPECT_STARTUP_SOURCE=src,
-          MEASURE_LENGTH=str(pin1['archive_bytes']),MEASURE_HASH=pin1['archive_sha256'])
-    out,wall=prep.run_game(engine,old,probe,install,profile,game,1200)
-    data=json.loads(result.read_bytes())
-    obs=json.loads(next(x[len('CHECK_PRODUCTS '):] for x in out.splitlines() if x.startswith('CHECK_PRODUCTS ')))
-    assert data['ok'] and data['startup_source_key']==src and obs['aden'] and data['bag_probe']['original_inventory_route']
-    assert obs['first_trial_archive_allowed']
-    logs=list((profile/'data').rglob('boot_progress.log'))
-    assert len(logs)==1
-    hits,duplicates,models=Counter(),set(),{}
-    for line in logs[0].read_text().splitlines():
-        r=dict(pair.split('=',1) for pair in line.split() if '=' in pair)
-        k=r.get('stage')
-        if r.get('ev')=='cache':
-            hits[r.get('result')]+=1
-            if k in REQUIRED:models.setdefault(k,('seed' if r.get('seed')=='true' else 'device') if r.get('result')=='hit' else r.get('reason'))
-        if k in REQUIRED and r.get('ev')=='io' and r.get('op') in ('write','commit') and r.get('reason')=='ok':duplicates.add(k)
-    move=data['phases_us']['first_movement_engine_us']/1000
-    save=Path(obs.pop('save'))
-    datafile=ota.sha256(save)
-    assert save.is_relative_to(profile) and move>0
-    note('world',name,move,wall,obs,dict(hits),models,sorted(duplicates))
-    if updated:
-        assert all(models.get(k) in ['seed','device'] for k in REQUIRED) and not duplicates
-        if first:assert set(models.values())=={'seed'}
-    return save,datafile,{k:obs[k] for k in ('equipment','weights','bindings','boxes','inventory')}
-def test_case(name,existing):
-    profile=work/name
-    env1=profile_env(profile)
-    install=profile/'install'
-    prep.stage_selection(source,install)
-    if existing:
-        save,before,prior=measure(profile,install,'original',True,False)
-    staged=ota.run_startup_tool(engine,old,'stage_startup_ota',[local_feed,candidate],profile,env1,350)
-    assert 'STARTUP_OTA_STAGED '+digest+'\n' in staged
-    result=profile/'chooser.json'
-    settings=dict(env1,TWILIGHT_PREPARED_ARCHIVES=json.dumps([str(bundle/'twilight523-startup-01.zip')]),
-                  TWILIGHT_PREPARED_SOURCE_KEY=src,TWILIGHT_ENTRY_RESULT=str(result))
-    out,wall=prep.run_game(engine,old,chooser,install,profile,settings,650)
-    receipt=json.loads(result.read_bytes())
-    assert receipt['ok'] and receipt['archives']==1 and set(receipt['models'])==set(rows)
-    assert prep.installed_selection(source)==prep.installed_selection(install)
-    if existing:assert ota.sha256(save)==before
-    note('chooser',name,receipt['elapsed_ms'],len(receipt['models']),'previous save retained' if existing else 'empty profile')
-    a,b,c=measure(profile,install,name+'-first',not existing,True)
-    if existing:assert save==a and c==prior
-    x,y,z=measure(profile,install,name+'-again',False,True)
-    assert x==a and c==z
-    return c
-assert test_case('fresh',False)==test_case('existing',True)
-note('verified existing APK chooser, original bag, saves, Aden and mandatory 9/9',ota.sha256(ticket))
-(tmp/'accepted-id').write_bytes(subprocess.check_output(['git','hash-object',ticket]))
+pinned["trial"]="b1d084aedf3944037bc7b2179fec0a58b9d53a64"
+stage('base')
+src=(work/'base-ref'/'tests/benchmark_first_kill_drops.gd').read_text()
+prefix=src[:src.index('\tvar killed: Dictionary')].replace('var entered: Variant','world.rng.seed=1783\n\tseed(1783)\n\tvar entered: Variant')
+ok=[]
+(stages["base"]/"tests/pivot.gd").write_text(prefix+"\tconst DEF=preload(\"res://scripts/resources/current523_definition_rows.gd\")\n\tconst NPC=preload(\"res://scripts/npc/source523_town_npc_inputs.gd\")\n\tconst TOWN=preload(\"res://scripts/npc/source523_town_npcs.gd\")\n\tconst BANK=preload(\"res://scripts/resources/current523_source_bank.gd\")\n\tconst VIEW=preload(\"res://scripts/animation/original_source_preview.gd\")\n\tconst CS=preload(\"res://scripts/resources/cooked_actor_store.gd\")\n\tconst POLICY=preload(\"res://scripts/shop/market_removal_policy523.gd\")\n\tconst REM=preload(\"res://scripts/loot/retired_runtime_items523.gd\")\n\tconst STATIC=preload(\"res://scripts/maps/current523_static_spr.gd\")\n\tvar field:Variant=world.field_map\n\tvar seen:Dictionary={}\n\tvar opts:Dictionary=BANK.options().options\n\tvar stats:Dictionary={}\n\tvar count:=0\n\tvar checked:=0\n\tfor holder:Node in world.find_children(\"*\",\"Node2D\",true,false):\n\t\tif not holder.has_meta(\"source523_npc_id\") or not holder.has_meta(\"preview\"):continue\n\t\tvar p:Variant=holder.get_meta(\"preview\")\n\t\tvar dir:int=holder.get_meta(\"direction\")\n\t\tvar who:String=holder.get_meta(\"source523_npc_id\")\n\t\tvar id:int=holder.get_meta(\"source523_sprite_id\")\n\t\tvar owner:Variant=holder.get_parent()\n\t\tvar action:int=owner._action_memo.get(id,-1)\n\t\tvar rec:Dictionary=TOWN.record(world,who)\n\t\tvar spawn:Dictionary=NPC._first(\"EarthObjectSpawn\",rec.source523_earth_object_spawn_id)\n\t\tvar territory:Dictionary=NPC._first(\"Territories\",int(spawn.TerritoriesID))\n\t\tvar src:=Vector2i(floori((territory.StartX+territory.EndX)*0.5),floori((territory.StartY+territory.EndY)*0.5))\n\t\tvar cell:Vector2=field.coordinates.to_world(Vector2(src))\n\t\tvar left:Vector2=field.coordinates.half_tile_position(src,0,0)\n\t\tvar right:Vector2=field.coordinates.half_tile_position(src,1,0)\n\t\tvar projection_delta:Vector2=cell-(left+Vector2(24,12))\n\t\tvar am:=str([action,p._cooked!=null])\n\t\tstats[am]=stats.get(am,0)+1\n\t\tvar frames:Array=p._playback_tracks.idle.directions[dir]\n\t\tif frames.is_empty():continue\n\t\tvar t:=0.0\n\t\tvar canvas:Transform2D=holder.get_canvas_transform()\n\t\tvar max_error:=0.0\n\t\tvar origin_error:=0.0\n\t\tvar shadow:=0\n\t\tvar shadow_at_holder:=0\n\t\tvar shadow_at_center:=0\n\t\tvar floor_min:=Vector2.INF\n\t\tvar floor_max:=-Vector2.INF\n\t\tvar misses:=0\n\t\tvar pixel_probe:Array=[]\n\t\tvar sampled:=0\n\t\tfor frame:Dictionary in frames:\n\t\t\tvar d:=preload(\"res://scripts/animation/source_presentation_policy.gd\").duration(frame)\n\t\t\tp._clock=t+d*0.5\n\t\t\tt+=d\n\t\t\tif not p.advance_reference_source(0.0,\"idle\",dir):continue\n\t\t\tsampled+=1\n\t\t\tfor layer:Dictionary in frame.get(\"layers\",[]):\n\t\t\t\tif not layer.kind in [\"shadow\",\"body\"]:continue\n\t\t\t\tvar off:=Vector2(layer.offset[0],layer.offset[1])\n\t\t\t\tvar s:Sprite2D=null\n\t\t\t\tfor child:Sprite2D in p.find_children(\"*\",\"Sprite2D\",true,false):\n\t\t\t\t\tif not child.is_visible_in_tree() or child.texture==null:continue\n\t\t\t\t\tvar pixel:Vector2=p.to_local(child.to_global(child.get_rect().position))\n\t\t\t\t\tif pixel.distance_to(off)<0.1:\n\t\t\t\t\t\ts=child\n\t\t\t\t\t\tbreak\n\t\t\t\tif s==null:\n\t\t\t\t\tmisses+=1\n\t\t\t\t\tcontinue\n\t\t\t\tchecked+=1\n\t\t\t\tvar rect:Rect2=s.get_rect()\n\t\t\t\tvar origin:Vector2=s.to_global(rect.position)\n\t\t\t\tvar screen:Vector2=s.get_global_transform_with_canvas()*rect.position\n\t\t\t\tmax_error=maxf(max_error,screen.distance_to(canvas*(cell+off)))\n\t\t\t\torigin_error=maxf(origin_error,(origin-off).distance_to(cell))\n\t\t\t\tif sampled==1:pixel_probe.append([layer.kind,off,origin,rect.size])\n\t\t\t\tif layer.kind==\"shadow\":\n\t\t\t\t\tvar shadow_area:=Rect2(origin,rect.size*s.global_scale)\n\t\t\t\t\tshadow+=1\n\t\t\t\t\tif shadow_area.has_point(cell):shadow_at_holder+=1\n\t\t\t\t\tif shadow_area.has_point(cell+(cell-left)):shadow_at_center+=1\n\t\t\t\t\tvar ct:Vector2=shadow_area.get_center()-cell\n\t\t\t\t\tfloor_min=floor_min.min(ct)\n\t\t\t\t\tfloor_max=floor_max.max(ct)\n\t\tcount+=1\n\t\tprint(\"PLAY_PROJ \",str(rec.name).left(30),\" sid=\",id,\" action=\",action,\" d=\",dir,\" src=\",src,\" holder=\",holder.global_position,\" delta=\",holder.global_position-cell,\" left/right=\",left,\"/\",right,\" terrain=\",projection_delta,\" view=\",p.global_position-cell,\" layers=\",pixel_probe,\" worldErr=\",origin_error,\" screenErr=\",max_error,\" frames=\",sampled,\"/\",frames.size(),\" skippedLayers=\",misses,\" shadow=\",shadow,\"/\",shadow_at_holder,\"/\",shadow_at_center,\" center=\",floor_min,\"..\",floor_max)\n\tprint(\"PLAY_COUNTS \",stats,\" total=\",count,\" layers=\",checked)\n\tvar placements:Dictionary={}\n\tfor origin:Vector2i in field._source_chunks:\n\t\tvar row:Dictionary=field._raw.read_member(field._source_chunks[origin])\n\t\tif row.is_empty():continue\n\t\tvar tail:PackedByteArray=row.sections.tail\n\t\tif tail.is_empty():continue\n\t\tvar detail:=STATIC.parse_tail(tail)\n\t\tif not detail.ok:continue\n\t\tfor spr:Dictionary in detail.records:\n\t\t\tvar pt:=Vector2i(spr.raw_x,spr.raw_y)\n\t\t\tif field.source_cell_info(pt).status==\"policy_blocked\":placements.get_or_add(spr.sprite_id,[]).append([pt.x,pt.y])\n\tvar file:=FileAccess.open(\"user://blocked.json\",FileAccess.WRITE)\n\tfile.store_string(JSON.stringify(placements))\n\tfile.close()\n\tprint(\"PIVOT_DONE \",count,\" \",placements.size())\n\tworld.queue_free()\n\tawait process_frame\n\tquit(0 if count>0 else 1)\n")
+for kind in ['cooked','native']:
+    args=["--phone=1","--mode=stay","--idle=380"]
+    if kind=='cooked': args+=["--twilight-cooked-actors="+str(pack/"cooked")]
+    ok.append(test("base","pivot","PIVOT_DONE",args,kind))
+import re
+files=list(pack.rglob("list_*.spr"))
+blocked=next(work.rglob("blocked.json"),None)
+print("PLAY lists",len(files),bool(blocked))
+if blocked:
+    points=json.loads(blocked.read_bytes())
+    linked={}
+    for f in files:
+        for m in re.finditer(rb"(?m)^[ \t]*#([0-9]+)[ \t]+([0-9]+)(?:=([0-9]+))?[ \t]*([^\r\n]{0,60})",f.read_bytes()):
+            k=m[1].decode()
+            if k in points:linked[k]=m[4].decode("utf-8","replace").split("(")[0][:32]
+    for a in range(0,len(linked),10): print("PLAY named",[(k,linked[k],len(points[k]),points[k][:1]) for k in list(linked)[a:a+10]])
+print("PAIR_JOB",ok)
+assert all(ok)
