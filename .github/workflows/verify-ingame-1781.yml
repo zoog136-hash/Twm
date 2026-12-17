@@ -1,4 +1,4 @@
-name: Check ordinary isolated upgrade with existing APK and approved seed
+name: Read existing private draft and verify disposable ordinary upgrade
 on:
   push:
     branches: [validation/1781-ingame-review]
@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
-      contents: read
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -119,6 +119,7 @@ jobs:
             sleep 30
           done
           jq -e '.draft and .tag_name=="startup-523.1779" and (.assets|length==4)' "$RUNNER_TEMP/draft.json"
+          jq -e 'any(.assets[]; .id==893927206 and .name=="source523_seed.json") and any(.assets[]; .id==893927204 and .name=="twilight523-startup-01.zip")' "$RUNNER_TEMP/draft.json"
           cd "$RUNNER_TEMP"
           mkdir archive
           for file in source523_seed.json twilight523-startup-01.zip; do
