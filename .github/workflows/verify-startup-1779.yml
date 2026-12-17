@@ -1,4 +1,4 @@
-name: Confirm approved APK and 1779 startup handoff
+name: Read back sealed public PCK and exercise failed and successful chooser installs
 on:
   push:
     branches: [validation/startup-523-1779]
@@ -31,6 +31,15 @@ jobs:
         with:
           persist-credentials: false
           path: .review
+      - name: Read public 1778 and 1779 packs and current feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/zoog136-hash/-/releases/assets/892793007" -H 'Accept: application/octet-stream' > "$RUNNER_TEMP/twilight-update-1778.pck"
+          gh api "repos/zoog136-hash/-/releases/assets/893659172" -H 'Accept: application/octet-stream' > "$RUNNER_TEMP/twilight-update-1779.pck"
+          gh api "repos/zoog136-hash/-/releases/assets/893659597" -H 'Accept: application/octet-stream' > "$RUNNER_TEMP/public-feed.json"
+          gh api "repos/zoog136-hash/-/releases/assets/893659192" -H 'Accept: application/octet-stream' > "$RUNNER_TEMP/1779.apk"
+          echo "f26b2a2de27132f8fe27724598f24dd6d7fe571cf33b3bdc326f3f6c032e550f  $RUNNER_TEMP/1779.apk" | sha256sum --check
       - name: Read six pinned game parts and approved A2
         env:
           GH_TOKEN: ${{ github.token }}
@@ -61,49 +70,6 @@ jobs:
           curl -L --fail --retry 2 -o "$RUNNER_TEMP/godot.zip" https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
           unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
           chmod +x "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
-      - name: Read public 1778 and 1779 packs and current feed
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh api "repos/zoog136-hash/-/releases/assets/892793007" -H 'Accept: application/octet-stream' > "$RUNNER_TEMP/twilight-update-1778.pck"
-          gh api "repos/zoog136-hash/-/releases/assets/893659172" -H 'Accept: application/octet-stream' > "$RUNNER_TEMP/twilight-update-1779.pck"
-          gh api "repos/zoog136-hash/-/releases/assets/893659597" -H 'Accept: application/octet-stream' > "$RUNNER_TEMP/public-feed.json"
-          gh api "repos/zoog136-hash/-/releases/assets/893659192" -H 'Accept: application/octet-stream' > "$RUNNER_TEMP/1779.apk"
-          echo "f26b2a2de27132f8fe27724598f24dd6d7fe571cf33b3bdc326f3f6c032e550f  $RUNNER_TEMP/1779.apk" | sha256sum --check
-      - name: Use release export template and same Android toolchain
-        run: |
-          set -euo pipefail
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/templates.tpz" "https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz"
-          tpl="$HOME/.local/share/godot/export_templates/4.7.2.stable"
-          mkdir -p "$tpl"
-          unzip -qj "$RUNNER_TEMP/templates.tpz" templates/android_release.apk templates/android_debug.apk -d "$tpl"
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" "build-tools;36.0.0" "platform-tools"
-          python3 tools/check_no_legacy_resources.py --root .
-          df -h .
-      - name: Configure Android SDK in Godot editor settings
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          from pathlib import Path
-          import os,re
-          p=Path.home()/'.config/godot/editor_settings-4.tres'
-          p.parent.mkdir(parents=True,exist_ok=True)
-          data=p.read_text() if p.exists() else '[gd_resource type="EditorSettings" format=3]\n\n[resource]\n'
-          if '[resource]' not in data:
-              data+='\n[resource]\n'
-          for key,value in [('export/android/android_sdk_path',os.environ['ANDROID_HOME']),('export/android/java_sdk_path',os.environ['JAVA_HOME'])]:
-              entry=key+' = "'+value.replace('\\','/')+'"'
-              reg=r'^'+re.escape(key)+r'\s*=.*$'
-              if re.search(reg,data,re.M):
-                  data=re.sub(reg,lambda _:entry,data,flags=re.M)
-              else:
-                  data+='\n'+entry+'\n'
-          p.write_text(data)
-          print('EDITOR_CONFIG_OK',p, 'bytes',p.stat().st_size)
-          for line in data.splitlines():
-              if line.startswith('export/android/'):print(line)
-          PY
       - name: Verify reviewed private archive from draft by its original hash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -126,17 +92,35 @@ jobs:
           done
           echo 'bd1ea6939c4dc3ac645d18066b3efb1abc56e478edf575272e4d7a6c1b3207b1  archive/twilight523-startup-01.zip' | sha256sum -c
           echo '65011c6d3aad9e1cb9d9f680d5898aaa32c6951db9ffda27ba8bfbc01d71a32e  archive/source523_seed.json' | sha256sum -c
-      - name: Verify signed APK and prior OTA then attest the next build
-        run: |
-          trap 'if [ "$?" != 0 ]; then find "$RUNNER_TEMP/proof" -name "*.log" -exec grep -E "^(SCRIPT ERROR:|ERROR:|PRIVATE_STARTUP_INSTALL_FAIL|FULLSTARTUP_FAIL)" {} + | tail -12 | cut -c1-220; fi' EXIT
-          python3 -u .review/tools/handoff.py > "$RUNNER_TEMP/proof.log" 2>&1 || { grep -E '^(REVIEW|Traceback|  File |ERROR:|SCRIPT ERROR:|[A-Za-z]+Error:|published startup OTA:)' "$RUNNER_TEMP/proof.log" | tail -25; exit 1; }
-          grep '^REVIEW' "$RUNNER_TEMP/proof.log"
-      - name: Export only the validated public ticket metadata for review
+      - name: Wait for a newer sealed release on the normal main pipeline
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(git hash-object "$RUNNER_TEMP/public-ticket.json")" = "$(cat "$RUNNER_TEMP/accepted-id")"
-          jq -n --rawfile content "$RUNNER_TEMP/public-ticket.json" '{encoding:"utf-8",content:$content}' | gh api -X POST "repos/$GITHUB_REPOSITORY/git/blobs" --input - --jq '.sha' > "$RUNNER_TEMP/identity"
-          cmp "$RUNNER_TEMP/identity" "$RUNNER_TEMP/accepted-id"
-          echo "PUBLIC_TICKET $(cat "$RUNNER_TEMP/identity")"
+          repo=zoog136-hash/-
+          for attempt in {1..100}; do
+            gh api "repos/$repo/releases/tags/playtest-latest" > "$RUNNER_TEMP/public.json"
+            pick() {
+              local file="$1"
+              local id=$(jq -er --arg f "$file" '.assets[]|select(.name==$f and .state=="uploaded")|.id' "$RUNNER_TEMP/public.json")
+              test -n "$id" && gh api -H "Accept: application/octet-stream" "repos/$repo/releases/assets/$id" > "$RUNNER_TEMP/$2"
+            }
+            if pick update.json published.json && jq -e '.sealed==true and .version_code>1779' "$RUNNER_TEMP/published.json"; then
+              pick "$(jq -r '.file' "$RUNNER_TEMP/published.json")" published.pck
+              pick TWILIGHT.apk published.apk
+              git fetch --no-tags --depth=1 origin "$(jq -r '.commit' "$RUNNER_TEMP/published.json")"
+              exit 0
+            fi
+            sleep 30
+          done
+          exit 1
+      - name: Run real chooser errors, verify save protection, first move and restart
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "build-tools;36.0.0"
+          python3 -u .review/tools/published.py > "$RUNNER_TEMP/readback.log" 2>&1 || {
+            grep -E '^(REVIEW|Traceback|  File |ERROR:|SCRIPT ERROR:|[A-Za-z]+Error:)' "$RUNNER_TEMP/readback.log" | tail -35
+            find "$RUNNER_TEMP/proof" -name "*.log" -exec grep -E "^(SCRIPT ERROR:|ERROR:|PRIVATE_STARTUP_INSTALL_FAIL|FULLSTARTUP_FAIL)" {} + | tail -12 | cut -c1-220
+            exit 1
+          }
+          grep '^REVIEW' "$RUNNER_TEMP/readback.log"
