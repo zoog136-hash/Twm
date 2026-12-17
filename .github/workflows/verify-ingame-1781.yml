@@ -1,11 +1,11 @@
-name: Compare per-receipt slot reservation and source cell pairs
+name: Check isolated final 1785 ticket and skill candidates with UI52
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: drop-pair-1783-93
+  group: drop-pair-1783-94
   cancel-in-progress: false
 jobs:
   review:
