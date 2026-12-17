@@ -1,6 +1,7 @@
 import hashlib,json,os,re,zipfile
 from pathlib import Path
-with zipfile.ZipFile(Path(os.environ['RUNNER_TEMP'])/'a2.zip') as z:
+import sys
+with zipfile.ZipFile(sys.argv[1]) as z:
     for member in z.namelist():
         if not member.endswith('/original_ui.json'):continue
         raw=z.read(member)
