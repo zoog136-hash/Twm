@@ -15,42 +15,48 @@ pins=ticket['pin']
 assert pins['release_tag']=='startup-523.1779'
 raw=pub.read_apk_receipt(apk,'519526cd5124aa478f801a19457681cdcf2f66f8085278df1de0431ba1e94ce0',startup_ota.read_pack(plain))
 assert json.loads(raw)==pins and set(pub.selection_bindings(pack).values())=={pins['source']}
-installer=work/'verify_choice.gd'
-script=Path('tools/boot/verify_private_startup_install.gd').read_text()
-installer.write_text(script.replace('STARTUP.select(pack.root, "", source)','STARTUP.select(pack.root, "", source, true)').replace('STARTUP._prepared_files.keys()','STARTUP._installed_reuse.keys()'))
-env=os.environ.copy()
-launch_opts=dict(env,XDG_DATA_HOME=str(work/'verify'),TWILIGHT_ENTRY_RESULT=str(work/'installed.json'),TWILIGHT_PREPARED_ARCHIVES=json.dumps([str(temp/'archive/twilight523-startup-01.zip')]),TWILIGHT_PREPARED_SOURCE_KEY=pins['source'])
-prep.run_game(engine,plain,installer,pack,work,launch_opts,600)
-assert len(json.loads((work/'installed.json').read_text())['models'])==445
-print("PLAY installer verified 445",flush=True)
-def test(tag,case,marker,args=None,alias=None):
-    root=stages[tag]
-    name=alias or case
-    if args is None:args=json.loads(Path('tools/ci_source523_pack_checks.json').read_bytes())['checks'].get(case,{}).get('args',[])
-    path=root/'tests'/(case+'.gd')
-    if not path.exists():shutil.copyfile(work/(tag+'-ref')/'tests'/(case+'.gd'),path)
-    ok,lines=launch(name,root,cli(case)+args,work/('session-'+tag+'-'+name))
-    good=False
-    for line in lines:
-        if line.startswith(marker) and 'skip_reason' not in line:
-            good=True
-        if line.startswith((marker,'AUTO_ROUTE_BENCH ','PLAY_','BODY_','SCENE_','ERROR:','SCRIPT ERROR')) or '_FAIL' in line:
-            print('PLAY',tag,name,line[:950],flush=True)
-    print('PLAY result',tag,name,good,ok,flush=True)
-    return good and ok
 
-stage("base")
-stage("ticket")
-ok=test("ticket","target_body_main_test","BODY_TARGET_RESULT",[])
-for tag in ["base","ticket","ticket","base"]:
-    p=stages[tag]/"tests"/"uncap.gd"
-    alias="second" if p.exists() else "first"
-    p.write_text("extends \"res://tests/hud_pickup_nearby_test.gd\"\nconst MONEY=preload(\"res://scripts/loot/currency_drops.gd\")\nvar wallet: Dictionary\nvar w: Node\nfunc stats(values: Array) -> Dictionary:\n\tvar a:=values.duplicate()\n\ta.sort()\n\treturn {\"n\":a.size(),\"p50\":a[a.size()/2],\"p95\":a[ceili(a.size()*0.95)-1],\"max\":a[-1],\"gt16\":a.filter(func(v):return v>16000).size(),\"gt50\":a.filter(func(v):return v>50000).size()}\n\nfunc drop(at: Vector2,count: int,batch: String) -> Button:\n\treturn w.ground_loot.spawn(MONEY.DIAMOND,at,count,batch,{\"item_record\":wallet})\n\nfunc run() -> void:\n\tEngine.max_fps=0\n\troot.size=Vector2i(1600,900)\n\tw=load(\"res://Main.tscn\").instantiate()\n\troot.add_child(w)\n\tcurrent_scene=w\n\tw.set_process(false)\n\tw.save_timer=-100000\n\tcheck(QA.enter_game(w),\"Main\")\n\tawait QA.wait_for_aden_source(self,w)\n\tcheck(w.current523_aden_source_active(),\"original Aden\")\n\tw.player.set_auto_enabled(false)\n\tw.player.set_physics_process(false)\n\tw.field_population.set_process(false)\n\tw._clear_monsters()\n\tw._clear_drops()\n\tawait frames(40)\n\tvar main_limit:int=Engine.max_fps\n\tEngine.max_fps=0\n\tawait frames(15)\n\tprint(\"PLAY_PACING \",main_limit,\" \",Engine.max_fps,\" \",OS.low_processor_usage_mode)\n\tvar control:=pickup_control(w.hud)\n\tif not check(is_instance_valid(control) and control.is_visible_in_tree(),\"original HUD pickup\"):quit(1);return\n\twallet=MONEY.wallet_record(MONEY.DIAMOND)\n\twallet[\"hunt_reward\"]=true\n\tvar origin: Vector2=w.player.global_position\n\tvar before: int=int(w.inventory.get(MONEY.DIAMOND,0))\n\tvar earned:=0\n\tvar geometry: Array=[]\n\tfor target: int in [0,384]:\n\t\tvar fill_start:=Time.get_ticks_usec()\n\t\tfor point: int in 4096:\n\t\t\tif w.ground_loot.views.size()>=target:break\n\t\t\tvar pos: Vector2=origin+Vector2.from_angle(point*2.39996)*(650+point*0.6)\n\t\t\tif not w._is_walkable_world(pos):continue\n\t\t\tvar v:=drop(pos,1,\"previous\")\n\t\t\tif is_instance_valid(v):\n\t\t\t\tvar on_ground: Vector2=v.get_meta(\"world_position\")\n\t\t\t\tif on_ground.distance_to(origin)<510:\n\t\t\t\t\tw.ground_loot._remove(v.get_meta(\"id\"))\n\t\t\t\t\tcontinue\n\t\t\t\tgeometry.append([on_ground.x,on_ground.y,v.get(\"name_lift\")])\n\t\tprint(\"PLAY_FILL \",target,\" \",w.ground_loot.views.size(),\" \",Time.get_ticks_usec()-fill_start,\" \",JSON.stringify(geometry).sha256_text())\n\t\tcheck(w.ground_loot.views.size()==target,\"spread floor\")\n\t\tawait frames(10)\n\t\tfor mode: String in [\"touch\",\"auto\"]:\n\t\t\tw.player.auto_enabled=mode==\"auto\"\n\t\t\tvar data={\"put\":[],\"action\":[],\"frame\":[],\"after\":[],\"scan\":[]}\n\t\t\tvar n:=4 if mode==\"touch\" else 1\n\t\t\tvar first: Array=[]\n\t\t\tfor i: int in 55:\n\t\t\t\tvar batch: String=w.ground_loot.begin_hunt_batch()\n\t\t\t\tawait process_frame\n\t\t\t\tvar start:=Time.get_ticks_usec()\n\t\t\t\tfor j: int in n:\n\t\t\t\t\tvar view:=drop(origin,j+1,batch)\n\t\t\t\t\tif not check(is_instance_valid(view),\"drop\"):quit(1);return\n\t\t\t\t\tview.set(\"visible_since\",Time.get_ticks_msec()-1000)\n\t\t\t\tvar placed:=Time.get_ticks_usec()\n\t\t\t\tif mode==\"touch\":\n\t\t\t\t\tfor pressed: bool in [true,false]:\n\t\t\t\t\t\tvar event:=InputEventScreenTouch.new()\n\t\t\t\t\t\tevent.index=0\n\t\t\t\t\t\tevent.position=center(control)\n\t\t\t\t\t\tevent.pressed=pressed\n\t\t\t\t\t\troot.push_input(event,true)\n\t\t\t\telse:\n\t\t\t\t\tw._run_auto_ground_pickup()\n\t\t\t\tvar acted:=Time.get_ticks_usec()\n\t\t\t\tawait process_frame\n\t\t\t\tvar end:=Time.get_ticks_usec()\n\t\t\t\tawait process_frame\n\t\t\t\tvar after:=Time.get_ticks_usec()\n\t\t\t\tearned+=n*(n+1)/2\n\t\t\t\tif not check(int(w.inventory.get(MONEY.DIAMOND,0))==before+earned and w.ground_loot.views.size()==target,\"exact payout \"+mode+\" at %d balance %d expected %d remaining %d\" % [i,int(w.inventory.get(MONEY.DIAMOND,0)),before+earned,w.ground_loot.views.size()]):\n\t\t\t\t\tquit(1);return\n\t\t\t\tvar scan:=Time.get_ticks_usec()\n\t\t\t\tvar order: Array=w.loot_pickup._ranked_candidates(true,8)\n\t\t\t\tvar scanned:=Time.get_ticks_usec()-scan\n\t\t\t\tcheck(order.is_empty(),\"far outside reach\")\n\t\t\t\tif i<5:\n\t\t\t\t\tfirst.append(end-start)\n\t\t\t\t\tcontinue\n\t\t\t\tdata.put.append(placed-start)\n\t\t\t\tdata.action.append(acted-placed)\n\t\t\t\tdata.frame.append(end-start)\n\t\t\t\tdata.after.append(after-end)\n\t\t\t\tdata.scan.append(scanned)\n\t\t\tfor k in data:data[k]=stats(data[k])\n\t\t\tprint(\"PLAY_METRICS \",target,\" \",mode,\" \",JSON.stringify(data),\" warm \",first)\n\tw.player.auto_enabled=false\n\tcheck(w._save_game_durable(true)==OK,\"save\")\n\tw._load_game(true)\n\tcheck(int(w.inventory.get(MONEY.DIAMOND,0))==before+earned,\"wallet reload\")\n\tcheck(w.ground_loot.records.size()==384,\"floor reload\")\n\tprint(\"PLAY_DONE \",Engine.max_fps,\" cap \",checks,\" \",failures,\" earned \",earned)\n\tw.queue_free()\n\tawait process_frame\n\tquit(0 if failures.is_empty() else 1)\n")
-    ok=test(tag,"uncap","PLAY_DONE",[],alias) and ok
-for name,marker in [("ground_pickup_shortlist_test","GROUND_PICKUP_SHORTLIST_RESULT"),("original_ui_stage_scene_reads_test","ORIGINAL_UI_STAGE_SCENE_READS_RESULT"),("source_ui_timeline_selection_test","SOURCE_UI_TIMELINE_SELECTION_RESULT")]:
-    ok=test("ticket",name,marker,[]) and ok
-ok=test("ticket","card_gacha_fusion_shortcut_main_test","GACHA_SHORTCUT_RESULT",["--retry-pack","--native-retry","--quick"]) and ok
-print("PLAY merged",ok,flush=True)
+stage('base')
+stage('ticket')
+root=work/'ticket-ref'
+feature="0313df63c8c5c32db5bd37d6e1b893a02cae097d"
+subprocess.run(['git','fetch','--depth=1','--no-tags','origin',feature],cwd=root,check=True)
+for path,sha in [["scripts/shop/market_removal_policy523.gd","b8a0178fa8845590fa5121e6fb498bf28ef951a8"],["tests/world_tree_craft_main_test.gd","117b56ddd728879c28d7c7532838fffe30c7df09"]]:
+    member=subprocess.check_output(['git','show',feature+':'+path],cwd=root)
+    assert hashlib.sha1(('blob '+str(len(member))+'\0').encode()+member).hexdigest()==sha
+    (root/path).write_bytes(member)
+    if path.startswith('tests/'):shutil.copyfile(root/path,stages['ticket']/path)
+print('PAIR_JOB provisional program',pinned['ticket'],feature,subprocess.check_output(['git','diff','--name-only'],cwd=root,text=True).splitlines(),flush=True)
+(root/replay.PRODUCER_IMPORT).write_text(ticket['producer_import'])
+subprocess.run([str(engine),'--headless','--editor','--import','--path',str(root),'--quit'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,timeout=900)
+subprocess.run(['git','restore','--worktree','--',*['data/lineagem_base508/monster_full/monster_missing_members.'+ext+'.translation' for ext in ('bytes','name','crc32')]],cwd=root,check=True)
+out=work/'bundle'
+result=subprocess.run([sys.executable,'tools/boot/prepare_private_startup.py','--godot',str(engine),'--source523-pack',str(pack),'--output',str(out)],cwd=root,capture_output=True,text=True,timeout=3600)
+if result.returncode:
+    print('PLAY private error',result.stderr[-800:].replace('\n',' '),flush=True)
+    sys.exit(1)
+summary=json.loads((out/'verification.json').read_bytes())
+print('PAIR_JOB built',summary["files"],summary["archive_bytes"],summary["verification"],flush=True)
+import zipfile
+from build_startup_bakes import REQUIRED
+def entries(directory):
+    result={}
+    for f in sorted(directory.glob("twilight523-startup-*.zip")):
+        print("PAIR_JOB private bundle",f.stat().st_size,hashlib.sha256(f.read_bytes()).hexdigest(),flush=True)
+        with zipfile.ZipFile(f) as archive:
+            result.update(json.loads(archive.read('startup_bakes.json'))['files'])
+    return result
+oldfiles=entries(temp/'archive')
+fresh=entries(out)
+print('PAIR_JOB files',len(oldfiles),len(fresh), 'removed',len(set(oldfiles)-set(fresh)), 'added',len(set(fresh)-set(oldfiles)),flush=True)
+for field in ['key','sha256']:
+    changed=[name for name in sorted(fresh) if fresh[name][field]!=oldfiles.get(name,{}).get(field)]
+    print("PAIR_JOB changed",field,len(changed),sorted(set(changed)&REQUIRED),flush=True)
+candidate=out/'twilight-private-android.pck'
+new= startup_ota.read_pack(candidate)
+previous=startup_ota.read_pack(plain)
+print("PAIR_JOB pin comparison",previous.members.get(prep.SEED_MEMBER)==new.members.get(prep.SEED_MEMBER),previous.metadata.get(startup_ota.PIN)==new.metadata.get(startup_ota.PIN),flush=True)
+assert json.loads((out/'source523_seed.json').read_bytes())['source']==pins['source']
 def play(tag,runtime,script,profile,extra=()):
     settings = dict(env, XDG_DATA_HOME=str(profile/'data'),XDG_CACHE_HOME=str(profile/'cache'),
                     XDG_CONFIG_HOME=str(profile/'cfg'), TWILIGHT_BAKE_DISK_REQUIRED='1')
@@ -153,39 +159,70 @@ def launch(tag, runtime):
         print('PAIR_JOB model',tag,name,models[name],flush=True)
     return found,observed,models,json.loads((logs[0].parent/"model-check.json").read_text())
 
-old=startup_ota.read_pack(plain)
-old_info=startup_ota.pack_build(old)
-print('PAIR_JOB published',old_info,flush=True)
-assert old_info['commit']==pinned['base'] and old_info['version_code']==1781
-assert not startup_ota.is_plain_seed(old)
-a=launch('1781-1',plain)
-b=launch('1781-2',plain)
-root = work/'ticket-ref'
-(root/replay.PRODUCER_IMPORT).write_text(ticket['producer_import'])
-# No proof or replacement receipt. Use the ordinary AndroidUpdatePack export.
-candidate = work/'local-only.pck'
-subprocess.run([str(engine),'--headless','--editor','--import','--path',str(root),'--quit'],
-               stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,timeout=900)
-subprocess.run(['git','restore','--worktree','--',*['data/lineagem_base508/monster_full/monster_missing_members.'+ext+'.translation' for ext in ('bytes','name','crc32')]],cwd=root,check=True)
-ver=subprocess.check_output([str(engine),'--version'],text=True).strip()
-next_code=int(startup_ota.pack_build(startup_ota.read_pack(plain))['version_code'])+1
-subprocess.run(['python3','tools/android/update_pack.py','build-info','--version-code',str(next_code),'--version-name',f'523.{next_code}','--commit',pinned['ticket'],'--godot-version',ver],cwd=root,check=True)
-startup_ota.export_godot(root,str(engine),candidate,ordinary=True)
-assert startup_ota.is_plain_seed(startup_ota.read_pack(candidate))
-line=subprocess.check_output(['python3','tools/android/replay_published_startup.py','apk-line','--update',str(candidate)],cwd=root,text=True).strip()
-print('PAIR_JOB apk-line',line,'combined',pinned['ticket'],flush=True)
 
-new=startup_ota.read_pack(candidate)
-new_info=startup_ota.pack_build(new)
-assert line=='same' and new_info['commit']==pinned['ticket'] and old_info['compat_key']==new_info['compat_key']
-assert old.metadata[startup_ota.PIN]==new.metadata[startup_ota.PIN]
-print('PAIR_JOB ordinary',new_info, 'pck',hashlib.sha256(candidate.read_bytes()).hexdigest(),
-      'pin',hashlib.sha256(new.metadata[startup_ota.PIN]).hexdigest(),flush=True)
+normal=work/'installed'
+prep.stage_selection(pack,normal)
+env0=dict(env,XDG_DATA_HOME=str(work/'prepare'),TWILIGHT_ENTRY_RESULT=str(work/'report.json'),TWILIGHT_PREPARED_ARCHIVES=json.dumps([str(f) for f in out.glob("twilight523-startup-*.zip")]),TWILIGHT_PREPARED_SOURCE_KEY=pins['source'])
+prep.run_game(engine,candidate,root/'tools/boot/verify_private_startup_install.gd',normal,work,env0,600)
+pack=normal
 c=launch('candidate-1',candidate)
 d=launch('candidate-2',candidate)
 for name in sorted(REQUIRED):
-    print('PAIR_JOB delta',name,'same key/bytes',
-          [x==y for x,y in zip(b[2].get(name,[]),c[2].get(name,[]))],
-          'stable',c[2].get(name)==d[2].get(name),flush=True)
+    print('PAIR_JOB revalidated',name,c[1].get(name),d[1].get(name),[fresh[name]['key'],fresh[name]['sha256']]==c[2].get(name),flush=True)
+import re
+def test_overlay(tag):
+    tests=stages[tag]/'tests'
+    local=work/(tag+'-tests.zip')
+    case=(tests/'world_tree_craft_main_test.gd').read_text()
+    grant = "_seed(TICKET,expected.size()) and _stock(TICKET)==expected.size()"
+    assert case.count(grant) == 1 and case.count("await _one_craft(recipe)") == 1
+    case=case.replace(grant, grant.replace("expected.size()", "2*expected.size()"))
+    case=case.replace("await _one_craft(recipe)", "await _one_craft(recipe)\n\t\tif not failures.is_empty():return\n\t\tawait _one_craft(recipe)")
+    modules={"craft_twice.gd":case,"use_crafted_boxes.gd":Path('.validation/tools/validation/use_crafted_boxes.gd').read_text()}
+    with zipfile.ZipFile(local,'w') as out:
+        emitted=set()
+        while modules:
+            name,source=modules.popitem()
+            if name in emitted:continue
+            assert re.fullmatch(r'[A-Za-z_0-9/]+\.gd',name)
+            out.writestr('tests/'+name,source)
+            emitted.add(name)
+            for path in re.findall(r'res://tests/([A-Za-z_0-9/]+\.gd)',source):
+                if (tests/path).is_file() and path not in emitted:
+                    modules[path]=(tests/path).read_text()
+    return local
 
-assert ok and len(c[2])==len(REQUIRED) and all(c[2].get(name)==d[2].get(name)==a[2].get(name) for name in REQUIRED)
+def exercise(tag,runtime,case,user):
+    settings=dict(env,XDG_DATA_HOME=str(user/'data'),XDG_CACHE_HOME=str(user/'cache'),XDG_CONFIG_HOME=str(user/'cfg'),
+                  TWILIGHT_BAKE_DISK_REQUIRED='1')
+    loader=work/('play_'+case+'.gd')
+    loader.write_text(f'''extends SceneTree
+func _initialize() -> void:
+	if not ProjectSettings.load_resource_pack("{support}",false) or not ProjectSettings.load_resource_pack("{test_overlay(tag)}",false):
+		quit(4)
+		return
+	var scenario: Script=load("res://tests/{case}.gd")
+	if scenario==null or not scenario.can_instantiate():
+		quit(5)
+		return
+	call_deferred("set_script",scenario)
+	call_deferred("run")
+''')
+    p=subprocess.run([str(engine),'--headless','--main-pack',str(runtime),'--script',str(loader),
+                      '--',f'--source523-pack={pack}',f'--pack={pack}/ui','--require-ticket-ui'],
+                      cwd=work,env=settings,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=630)
+    seen=False
+    marker="WORLD_TREE_CRAFT_RESULT " if case=='craft_twice' else "BRIDGE_RESULT "
+    lines=p.stdout.splitlines()
+    for s in lines:
+        if s.startswith(marker):seen=True
+        if s.startswith(('BRIDGE_','WORLD_TREE_CRAFT_RESULT ','SHOP_LIST_BENCH ')) or '_FAIL' in s or 'SCRIPT ERROR' in s or 'Parse Error' in s:
+            print('PAIR_JOB',tag,case,s[:290],flush=True)
+    print('PAIR_JOB touch result',tag,case,p.returncode,seen,flush=True)
+    return seen and not p.returncode and not any('SCRIPT ERROR' in s or 'Parse Error' in s for s in lines)
+
+
+same=work/'ticket-test'
+first=exercise('ticket',candidate,'craft_twice',same)
+second=first and exercise('ticket',candidate,'use_crafted_boxes',same)
+assert first and second and all(c[1].get(n,[None])[0]=='hit' and d[1].get(n,[None])[0]=='hit' and c[2].get(n)==[fresh[n]['key'],fresh[n]['sha256']] for n in REQUIRED)

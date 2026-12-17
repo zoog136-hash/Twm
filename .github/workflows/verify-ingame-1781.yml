@@ -1,11 +1,11 @@
-name: Test exact 1857 Main, floor pair, source timelines, pinned 1781 APK to ordinary candidate PCK
+name: Prepare and test provisional ticket seed privately with no release or artifact upload
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: integrated-1781
+  group: ticket-validation-only
   cancel-in-progress: false
 jobs:
   review:
@@ -99,7 +99,7 @@ jobs:
           PYTHONPATH: .validation/tools/validation
         run: |
           python3 -u .review/tools/check.py > "$RUNNER_TEMP/play.log" 2>&1 || {
-            grep -E '^(PAIR_JOB |PLAY |Traceback|  File |ERROR:|SCRIPT ERROR:|[A-Za-z]+Error:)' "$RUNNER_TEMP/play.log" | tail -160 | cut -c1-900
+            grep -E '^(PAIR_JOB |PLAY |Traceback|  File |ERROR:|SCRIPT ERROR:|[A-Za-z]+Error:)' "$RUNNER_TEMP/play.log" | tail -80 | cut -c1-900
             exit 1
           }
           grep -E '^(PAIR_JOB |PLAY |177[89]-|1781-|candidate-)' "$RUNNER_TEMP/play.log" | cut -c1-1100
