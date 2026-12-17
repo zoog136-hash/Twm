@@ -1,11 +1,11 @@
-name: Aden reward membership versus full document before and after first description
+name: Verify cold gold decisions against full rows and conditional rolls
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: drop-pair-1783-76
+  group: drop-pair-1783-77
   cancel-in-progress: false
 jobs:
   review:
