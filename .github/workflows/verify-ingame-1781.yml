@@ -1,11 +1,11 @@
-name: Check active field, spawn visibility and playback pacing on 1781
+name: Verify original ticket retry on exact 1781 and 37889e6f
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: audit-1781-visibility
+  group: audit-1781-verified
   cancel-in-progress: false
 jobs:
   review:
