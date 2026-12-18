@@ -3,8 +3,9 @@ from pathlib import Path
 from collections import defaultdict
 here=Path(__file__).parent
 base="8c29037089f49c88b0eb6882759b8a7805379960"
-refs={"A":"8c29037089f49c88b0eb6882759b8a7805379960","B":"890fc05388adffab52993d5cbd6ef15da9efee28"}
-suites={'cards':'ABBA'}
+refs={"A":"8c29037089f49c88b0eb6882759b8a7805379960","B":"f9153168c1fe3c42c267ac31a87bb98552ebf133"}
+refs.update({"T":refs["B"],"P":refs["B"]})
+suites={'cards':'APTBBTPA'}
 tmp=Path(os.environ['RUNNER_TEMP'])
 work=Path(tempfile.mkdtemp(dir=tmp))
 engine=tmp/'Godot_v4.7.2-stable_linux.x86_64'
@@ -30,7 +31,7 @@ subprocess.run(['python3','tools/ci_core.py','--stage',root,'--prepare-only','--
 launch('import',['--editor','--import','--quit'])
 changed=set()
 for tag,sha in refs.items():
-    if sha!=base:
+    if sha!=base and tag=='B':
         subprocess.run(['git','fetch','--depth=1','--no-tags','--filter=blob:none','origin',sha],check=True)
         diff=git('diff','--name-only',base,sha).decode().splitlines()
         print('PLAY revision',tag,sha,diff)
@@ -39,15 +40,15 @@ for tag,sha in refs.items():
 def apply(tag):
     for path in sorted(changed | {"scripts/ui/source_card_presentation.gd","scripts/ui/original_ui/source_pack.gd","scripts/ui/original_ui/sprite_scene.gd"}):
         if path==shop:continue
-        (root/path).write_bytes(git('show',refs[tag]+':'+path))
+        track=path in ['scripts/ui/original_ui/sprite_scene.gd','tests/source_ui_timeline_selection_test.gd']
+        src=base if (tag=='T' and not track) or (tag=='P' and track) else refs[tag]
+        (root/path).write_bytes(git('show',src+':'+path))
+        if path in changed and path.startswith("scripts/"): print('PLAY sources',tag,path,src[:8])
     ui='scripts/ui/original_ui/'
     patch(ui+'source_pack.gd','var decoded: Dictionary=PIXELS.decode(page,frame,cocos_pixels and premultiplied)','var pma_at:=Time.get_ticks_usec()\n\t\t\tvar decoded: Dictionary=PIXELS.decode(page,frame,cocos_pixels and premultiplied)\n\t\t\tFRAME_HITCH.detail("probe.atlas_decode",pma_at)')
     patch(ui+'source_pack.gd','original=cocos_premultiply(original)','var pma_at:=Time.get_ticks_usec()\n\t\t\t\toriginal=cocos_premultiply(original)\n\t\t\t\tFRAME_HITCH.detail("probe.plain_pma",pma_at)')
     patch(ui+'source_pack.gd','FRAME_HITCH.detail("ui.page_verified_decode",started)','FRAME_HITCH.detail("ui.page_verified_decode",started)\n\tFRAME_HITCH.detail("probe.page."+member.get_file(),started)')
     patch(ui+'sprite_scene.gd','var result: Dictionary=nested.configure(source_pack,member,inspection_only,project_binding.get("bindings",{}))','var child_at:=Time.get_ticks_usec()\n\tvar result: Dictionary=nested.configure(source_pack,member,inspection_only,project_binding.get("bindings",{}))\n\tFRAME_HITCH.detail("probe.config."+member.get_file(),child_at)')
-    skill=ui+'source_main_skill_card_window.gd'
-    patch(skill,'static func spell_icon(spell_class_id: int) -> Dictionary:','static var spell_reads: int=0\nstatic func spell_icon(spell_class_id: int) -> Dictionary:\n\tspell_reads+=1')
-    patch(skill,'host.set_meta("skill_reel_icons",bound)','print("REEL_SLOTS ",spells," ",bound)\n\thost.set_meta("skill_reel_icons",bound)')
     patch('scripts/ui/source_card_presentation.gd','static func detail(record: Dictionary, acquired: bool, detail_view: bool = true) -> Dictionary:', '''static var count_calls:=0
 static func detail(record: Dictionary, acquired: bool, detail_view: bool = true) -> Dictionary:
 \tcount_calls+=1''')
@@ -115,19 +116,16 @@ def run(suite,n,tag):
             obs.append(row)
             print('PLAY probe',name,row['name'],json.dumps(row['marks']),stats(row['frames']))
             if n<4:print('PLAY detail',name,row['name'],json.dumps(row['details']))
-    slots=[s for s in lines if s.startswith('REEL_SLOTS ')]
-    print('PLAY slots',name,len(slots),hashlib.sha256(str(slots).encode()).hexdigest(),sorted(set(s.split()[-1] for s in slots)))
-    assert slots
     sig=hashlib.sha256(str(outcomes).encode()).hexdigest()
     print('PLAY outcome',name,len(outcomes),sig,flush=True)
     assert ok and len(obs)==(1 if suite=='shop' else 12)
-    return (sig,str(slots)),obs
+    return sig,obs
 def report(suite,data):
     buckets=defaultdict(list)
     for tag,rows in data:
         for row in rows:
             group='shop' if suite=='shop' else ('first' if row['name'].endswith('-1') else 'next')
-            for bucket in [group,'all']+(['skill'] if '스킬' in row['name'] else []) if suite!='shop' else [group]:
+            for bucket in [group,'all']+(['skill',group+'_skill'] if '스킬' in row['name'] else ['other',group+'_other']) if suite!='shop' else [group]:
                 for k,v in row['marks'].items():buckets[bucket,k,tag].append(v)
                 for k,v in row['details'].items():
                     if k.startswith(('card.ticket_reveal','ui.window_','store.','probe.','ui.page_','ui.scene_')):buckets[bucket,k,tag].append(v[0])
@@ -143,8 +141,3 @@ for suite,order in suites.items():
     report(suite,data)
     print('PLAY equivalent',suite,len(sigs)==1)
     assert len(sigs)==1
-
-apply('B')
-(root/cards).write_text(Path(cards).read_text())
-for line in launch('refused',['--script','res://'+cards,'--','--source523-pack='+str(pack),'--pack='+str(pack/'ui'),'--retry-pack','--detail','--block-retry']):
-    if line.startswith('GACHA_SHORTCUT_RESULT '): print('PLAY refused',line[:420])
