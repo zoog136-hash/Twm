@@ -3,8 +3,8 @@ from pathlib import Path
 from collections import defaultdict
 here=Path(__file__).parent
 base="8c29037089f49c88b0eb6882759b8a7805379960"
-refs={"A":base,"B":"1c6b659b89f520c7416f0e8d222efd405eb32a80","S":"bf19060c5dab4bae7cb130482371f2b80b47ab14","C":"e32752132027bf06b47a3f62367174468589bd19"}
-suites={'shop':'ASSA','cards':'ACCA'}
+refs={"A":base,"B":"1c6b659b89f520c7416f0e8d222efd405eb32a80","S":"bf19060c5dab4bae7cb130482371f2b80b47ab14"}
+suites={'shop':'ABSSBAAB'}
 tmp=Path(os.environ['RUNNER_TEMP'])
 work=Path(tempfile.mkdtemp(dir=tmp))
 engine=tmp/'Godot_v4.7.2-stable_linux.x86_64'
@@ -37,8 +37,17 @@ for tag,sha in refs.items():
         assert all(p.endswith('.gd') and p.startswith(('scripts/','tests/')) for p in diff)
         changed.update(diff)
 def apply(tag):
-    for path in sorted(changed):
+    for path in sorted(changed | {"scripts/ui/original_ui/source_pack.gd","scripts/ui/original_ui/sprite_scene.gd"}):
+        if path==shop:continue
         (root/path).write_bytes(git('show',refs[tag]+':'+path))
+    ui='scripts/ui/original_ui/'
+    patch(ui+'source_pack.gd','var decoded: Dictionary=PIXELS.decode(page,frame,cocos_pixels and premultiplied)','var pma_at:=Time.get_ticks_usec()\n\t\t\tvar decoded: Dictionary=PIXELS.decode(page,frame,cocos_pixels and premultiplied)\n\t\t\tFRAME_HITCH.detail("probe.atlas_decode",pma_at)')
+    patch(ui+'source_pack.gd','original=cocos_premultiply(original)','var pma_at:=Time.get_ticks_usec()\n\t\t\t\toriginal=cocos_premultiply(original)\n\t\t\t\tFRAME_HITCH.detail("probe.plain_pma",pma_at)')
+    patch(ui+'source_pack.gd','FRAME_HITCH.detail("ui.page_verified_decode",started)','FRAME_HITCH.detail("ui.page_verified_decode",started)\n\tFRAME_HITCH.detail("probe.page."+member.get_file(),started)')
+    patch(ui+'sprite_scene.gd','var result: Dictionary=nested.configure(source_pack,member,inspection_only,project_binding.get("bindings",{}))','var child_at:=Time.get_ticks_usec()\n\tvar result: Dictionary=nested.configure(source_pack,member,inspection_only,project_binding.get("bindings",{}))\n\tFRAME_HITCH.detail("probe.config."+member.get_file(),child_at)')
+    shoprt='scripts/shop/source523_shop_runtime.gd'
+    patch(shoprt,'var identity: Dictionary=catalog.shelf_identity' if tag=='B' else 'var identity: Dictionary=_source_item_identity(int(row.ItemClassID))','var identity_at:=Time.get_ticks_usec()\n\t'+('var identity: Dictionary=catalog.shelf_identity' if tag=='B' else 'var identity: Dictionary=_source_item_identity(int(row.ItemClassID))'))
+    patch(shoprt,'if identity.get("excluded")==true and not clan_box:', 'preload("res://scripts/boot/frame_hitch_log.gd").detail("probe.identity",identity_at)\n\tif identity.get("excluded")==true and not clan_box:')
 def patch(path,old,new,all_matches=False):
     p=root/path
     s=p.read_text()
@@ -56,6 +65,12 @@ def include(test):
 for test in [shop,cards]:
     include(test)
     (root/test).write_text(Path(test).read_text()+'\n'+(here/'common.txt').read_text()+'\n')
+def candidate_checks():
+    candidate=git('show',refs['B']+':'+shop).decode()
+    block=candidate.split('\t# Check the compact listing')[1].split('\twindow.close()')[0]
+    block=block[block.index('\tvar ids:'):]
+    patch(shop,'\twindow.close()','\tif runtime.catalog.has_method("shelf_identity"):\n'+''.join('\t'+x+'\n' for x in block.splitlines())+'\twindow.close()')
+candidate_checks()
 patch(shop,'var initial: int=runtime.merchant_inventory_reads','assert(not synthetic)\n\tvar initial: int=runtime.merchant_inventory_reads\n\tbegin_input("shop")')
 patch(shop,'for i: int in 5:await process_frame','mark_input("enter")\n\tfor i: int in 5:await process_frame\n\tmark_input("ready")')
 patch(shop,'await _tap(paypoint)\n\tawait _tap(paypoint)','mark_input("prepay")\n\tawait _tap(paypoint)\n\tmark_input("paid")\n\tawait _tap(paypoint)\n\tend_input()\n\tprint("OUTCOME shelf ",JSON.stringify(offers,"",true,true).sha256_text()," ",offers.size())')
@@ -94,7 +109,7 @@ def run(suite,n,tag):
             row=json.loads(line[6:])
             obs.append(row)
             print('PLAY probe',name,row['name'],json.dumps(row['marks']),stats(row['frames']))
-            if n<2:print('PLAY detail',name,row['name'],json.dumps(row['details']))
+            if n<3:print('PLAY detail',name,row['name'],json.dumps(row['details']))
     sig=hashlib.sha256(str(outcomes).encode()).hexdigest()
     print('PLAY outcome',name,len(outcomes),sig,flush=True)
     assert ok and len(obs)==(1 if suite=='shop' else 12)
