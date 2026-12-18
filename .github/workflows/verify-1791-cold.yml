@@ -1,12 +1,12 @@
-name: Test one completed book handoff against untouched 1794 with isolated HUD and pause-save
+name: Verify final single owner handoff, evidence, archive rejection and reversed first-kill timings
 on:
   push:
     branches: [validation/1791-cold-main-ab]
 permissions:
   contents: read
 concurrency:
-  group: cold-1791-50282080688
-  cancel-in-progress: true
+  group: cold-1791-${{ github.run_id }}
+  cancel-in-progress: false
 jobs:
   review:
     if: github.repository == 'zoog136-hash/Twm' && github.ref == 'refs/heads/validation/1791-cold-main-ab'

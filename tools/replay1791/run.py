@@ -3,7 +3,7 @@ from pathlib import Path
 from collections import defaultdict
 here=Path(__file__).parent
 base="989d2c24b3e6446cd35068492f03878f7e1acaf2"
-refs={'B':'ce37cf8fa3140b00756d91531890381a6f8f40c8'}
+refs={'B':'7ae8dfd7526408caeab3e132f4dfdb72cbde8931'}
 
 tmp=Path(os.environ['RUNNER_TEMP'])
 work=Path(tempfile.mkdtemp(dir=tmp))
@@ -70,6 +70,17 @@ def stats(values):
     return [len(v),round(statistics.mean(v)/1000,2),round(statistics.median(v)/1000,2),round(v[math.ceil(len(v)*.95)-1]/1000,2),round(max(v)/1000,2),sum(x>16000 for x in v),sum(x>50000 for x in v)]
 
 include("tests/qa_class_selection.gd")
+if os.environ['TRIAL']=='freeze':
+    for path in changed:
+        (root/path).parent.mkdir(exist_ok=True,parents=True)
+        (root/path).write_bytes(git("show",refs["B"]+":"+path))
+    for index,test in enumerate(["tests/gacha_craft_graph_cache_test.gd","tests/drop_idle_prewarm_main_test.gd"]):
+        include(test)
+        lines=launch('owner'+str(index),['--script','res://'+test,'--','--source523-pack='+str(pack),'--pack='+str(pack/'ui')])
+        outputs=[line for line in lines if line.startswith(('GACHA_CRAFT_GRAPH_CACHE_RESULT ','DROP_IDLE_PREWARM_RESULT '))]
+        print('PLAY owner',test,str(outputs)[:1500])
+        assert outputs and 'not installed' not in outputs[0] and '"failures":[]' in outputs[0].replace(' ','')
+
 action='tests/first_touch_pickup.gd'
 shutil.copyfile(here/'attack.txt',root/action)
 def play(name,extra):
@@ -168,7 +179,7 @@ patch('scripts/ai_users/ai_user_service.gd','\tstate.ensure_roster(int(STATE.rul
 patch(action,'\troot.size = Vector2i(1280, 720)','\tseed(1794)\n\troot.size = Vector2i(1280, 720)')
 patch(action,'\tDROPS.probing=true','\tworld.rng.seed=1794\n\tDROPS.probing=true')
 trial=os.environ['TRIAL']
-schedule=[{'freeze':('freeze',359,300,'ABBA'),'build':('build',359,300,'BAAB'),'fixed':('fixed',359,120,'BAAB')}[trial]]
+schedule=[{'freeze':('freeze',359,300,'BAAB'),'build':('build',359,300,'ABBA'),'fixed':('fixed',359,120,'ABBA')}[trial]]
 
 cases={}
 for phase,npc,wait,order in schedule:
