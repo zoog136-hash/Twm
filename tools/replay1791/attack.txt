@@ -198,12 +198,25 @@ func run() -> void:
 			if resident.has("admission") and digest(resident.admission)!=digest(walked):errors.append(["different",key])
 		print("ACTION itemcheck ",JSON.stringify(checks))
 		print("ACTION mismatch ",JSON.stringify(errors))
-		var original_form: Dictionary=conditions.duplicate(false)
-		for key: String in document.source_item_references:
-			if document.source_item_references[key].get("excluded",false):original_form[key]={}
-		var original_digest:=digest([snapshots[0][2],original_form,document.raw_drop_rows])
-		print("ACTION coldkey ",JSON.stringify([original_digest,snapshots[0][3]]))
-		print("ACTION definitions ",JSON.stringify([digest(document.source_item_references),digest(document.item_definitions),digest(document.raw_drop_rows),digest(fresh),digest(live),digest(snapshots[1]) if snapshots.size()>1 else "missing_roll",original_digest,errors]))
+		# Distinguish String and StringName memo keys without eliding any values or order.
+		var text_form: Dictionary={}
+		var symbol_form: Dictionary={}
+		var key_types: Array=[]
+		for key: String in conditions:
+			var memo: Dictionary=conditions[key]
+			if memo.size()!=1 or not memo.has("admission"):
+				errors.append(["schema",key,memo.size()])
+				continue
+			key_types.append([key,typeof(memo.keys()[0])])
+			text_form[key]={"admission":memo.admission}
+			symbol_form[key]={&"admission":memo.admission}
+		if digest(conditions)!=digest(live) or conditions.size()!=11:errors.append(["membership"])
+		var raw: String=snapshots[0][3]
+		var text_key:=digest([snapshots[0][2],text_form,document.raw_drop_rows])
+		var symbol_key:=digest([snapshots[0][2],symbol_form,document.raw_drop_rows])
+		if raw not in [text_key,symbol_key]:errors.append(["unexpected raw form"])
+		print("ACTION encoding ",JSON.stringify([raw,text_key,symbol_key,key_types]))
+		print("ACTION definitions ",JSON.stringify([digest(document.source_item_references),digest(document.item_definitions),digest(document.raw_drop_rows),digest(fresh),digest(snapshots[1]) if snapshots.size()>1 else "missing_roll",text_key,symbol_key,errors]))
 	var remaining: int=world.ground_loot.views.size()
 	var path_ok:=FileAccess.file_exists(world.save_path())
 	world._load_game(true)

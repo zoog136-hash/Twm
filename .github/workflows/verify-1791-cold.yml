@@ -1,4 +1,4 @@
-name: Compare every fresh original condition, previously skipped exclusions, full membership, and bound roll groups
+name: Verify full raw cache hashes for both Godot key types against every original condition and actual roll
 on:
   push:
     branches: [validation/1791-cold-main-ab]

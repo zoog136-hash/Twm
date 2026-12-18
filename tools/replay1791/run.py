@@ -179,7 +179,7 @@ patch('scripts/ai_users/ai_user_service.gd','\tstate.ensure_roster(int(STATE.rul
 patch(action,'\troot.size = Vector2i(1280, 720)','\tseed(1794)\n\troot.size = Vector2i(1280, 720)')
 patch(action,'\tDROPS.probing=true','\tworld.rng.seed=1794\n\tDROPS.probing=true')
 trial=os.environ['TRIAL']
-schedule=[{'freeze':('freeze',359,300,'BAAB'),'build':('build',359,300,'ABBA'),'fixed':('fixed',359,120,'ABBA')}[trial]]
+schedule=[{'freeze':('freeze',359,300,'ABBA'),'build':('build',359,300,'ABBA'),'fixed':('fixed',359,120,'BAAB')}[trial]]
 
 cases={}
 for phase,npc,wait,order in schedule:
@@ -199,6 +199,7 @@ for phase,npc,wait,order in schedule:
     print("PLAY cache comparison",phase,len(cache_digests),sorted(cache_digests))
     for v in selected.values():
         assert v['definitions'][-1]==[] and 'missing_roll' not in v['definitions']
+        assert v['cachekey'][1] in v['definitions'][-3:-1] and set(v['definitions'][-3:-1])==cache_digests
     for key in ['floor','outcome','definitions']:
         eq={str(v.get(key)) for v in selected.values()}
         print("PLAY equivalent",phase,npc,key,len(eq),list(eq)[:2])
