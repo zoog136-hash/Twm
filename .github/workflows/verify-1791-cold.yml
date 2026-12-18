@@ -1,4 +1,4 @@
-name: Reprove same approved 899581949 selection after shop and card changes with the signed 1791 client
+name: Read one authorized draft asset and compare two signed-client startup paths offline
 on:
   push:
     branches: [validation/1791-cold-main-ab]
@@ -13,8 +13,17 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     permissions:
-      contents: read
+      # GitHub requires repository push access to read a draft release asset.
+      # Use the token only for trusted checkout and fixed GETs, never in game tests.
+      contents: write
     steps:
+      - name: Read the existing approved ZIP by immutable ID and SHA only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --method GET 'repos/zoog136-hash/Twm/releases/assets/899581949' -H 'Accept: application/octet-stream' > "$RUNNER_TEMP/twilight523-startup-01.zip"
+          echo "3e4854956d65a80da918e00d7d2c964824abbf9fd8f3b82c802d1a8f35233a92  $RUNNER_TEMP/twilight523-startup-01.zip" | sha256sum --check
       - uses: actions/checkout@v4
         with:
           repository: zoog136-hash/-
@@ -38,8 +47,6 @@ jobs:
             done
             return 1
           }
-          fetch_part 899581949 3e4854956d65a80da918e00d7d2c964824abbf9fd8f3b82c802d1a8f35233a92 8
-          mv "$RUNNER_TEMP/input-8.zip" "$RUNNER_TEMP/twilight523-startup-01.zip"
           fetch_part 866739898 e9bb9c743765f58898da6ee968865b0509b61ae07f1918e2edc9239574279347 1
           fetch_part 866739892 2cf529c7b0bad8529a17ab3b49368707558f8fbfccbfd5206aa5355cb0d13083 2
           fetch_part 866739900 bfdd46b56adc153706099719200f2adb10315ba12c668501c3ed1af38ec8826d 3
@@ -106,7 +113,27 @@ jobs:
           for line in data.splitlines():
               if line.startswith('export/android/'):print(line)
           PY
-      - name: Exercise existing approval, unsealed carry, ZIP choice, first movement and character data
+      - name: Test real public 1792 via the existing signed app in installed and not-yet-installed profiles
+        shell: bash
+        run: |
+          set -euo pipefail
+          for revision in 8c7d51b3d5d35920036863cd2f1304ff3c9b3ce0; do
+            git fetch --depth=1 --filter=blob:none --no-tags origin "$revision"
+            git worktree add --detach "$RUNNER_TEMP/test-$revision" "$revision"
+            (
+              cd "$RUNNER_TEMP/test-$revision"
+              git rev-parse HEAD
+              python3 tools/check_no_legacy_resources.py --root .
+              python3 -u "$GITHUB_WORKSPACE/.review/tools/replay1791/official.py" "$revision" > "$RUNNER_TEMP/$revision.log" 2>&1 || {
+                grep -E '^(REVIEW|Traceback|  File |ERROR:|SCRIPT ERROR:|[A-Za-z]+Error:|published startup OTA:)' "$RUNNER_TEMP/$revision.log" | tail -48
+                find "$RUNNER_TEMP/proof-$revision" -name "*.log" -exec grep -E "^(SCRIPT ERROR:|ERROR:|FULLSTARTUP_FAIL)" {} + | tail -12 | cut -c1-220 || true
+                exit 1
+              }
+              grep '^REVIEW' "$RUNNER_TEMP/$revision.log"
+            )
+          done
+      - name: Prove identical ZIP in integrated build and replay both cold profiles
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           set -euo pipefail

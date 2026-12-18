@@ -161,7 +161,7 @@ def boot(label,folder,installed,e,first):
     state=json.loads(next(l[5:] for l in messages.splitlines() if l.startswith('TREE ')))
     if first:state["save_sha"]=next(l[6:] for l in messages.splitlines() if l.startswith('SAVED '))
     save=Path(next(l[9:] for l in messages.splitlines() if l.startswith('TESTSAVE ')))
-    assert save.is_relative_to(folder) and save.exists()
+    assert save.resolve().is_relative_to(folder.resolve()) and save.exists()
     if first:(folder/"save_path.txt").write_text(str(save))
     note('choices',label,[l for l in messages.splitlines() if l.startswith('CHOICE ')])
     note('tree',label,state)
