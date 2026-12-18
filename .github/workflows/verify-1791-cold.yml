@@ -1,4 +1,4 @@
-name: Replay each actual memo writer from raw evidence at 87 and 145 idle frames
+name: Check first kill through save and 240 more frames at handoff and 120 frames including mixed memo keys
 on:
   push:
     branches: [validation/1791-cold-main-ab]
@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        trial: [early, late]
+        trial: [freeze, fixed]
     name: first-kill-${{ matrix.trial }}
     timeout-minutes: 90
     permissions:

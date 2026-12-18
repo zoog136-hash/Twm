@@ -182,7 +182,7 @@ patch('scripts/ai_users/ai_user_service.gd','\tstate.ensure_roster(int(STATE.rul
 patch(action,'\troot.size = Vector2i(1280, 720)','\tseed(1794)\n\troot.size = Vector2i(1280, 720)')
 patch(action,'\tDROPS.probing=true','\tworld.rng.seed=1794\n\tDROPS.probing=true')
 trial=os.environ['TRIAL']
-schedule=[{'early':('early',359,87,'BAAB'),'late':('late',359,145,'ABBA')}[trial]]
+schedule=[{'freeze':('freeze',359,300,'BAAB'),'fixed':('fixed',359,120,'ABBA')}[trial]]
 
 cases={}
 for phase,npc,wait,order in schedule:
@@ -191,7 +191,16 @@ for phase,npc,wait,order in schedule:
         name=tag+str(i)+'_'+str(npc)+'_'+phase
         print("PLAY begin",name)
         v=play(name,["--idle="+str(wait),"--trigger="+phase,"--npc="+str(npc),"--seed=1791"])
-        assert v['outcome'][0:2]==[npc,1] and v['outcome'][-3:]==[True,0,True]
+        assert v['outcome']==[npc,1,1,293,{'다이아':7},True,0,True]
+        assert v['floor']==[['다이아',7]]
+        assert len(v['FOLLOW'])==240
+        through_save=[]
+        for usec in v['FRAMES']:
+            if sum(through_save)>=v['elapsed'][3]: break
+            through_save.append(usec)
+        assert sum(through_save)>=v['elapsed'][3]
+        v['TO_SAVE']=through_save
+        v['POST_SAVE']=v['FRAMES'][len(through_save):]+v['FOLLOW']
         cases[name]=v
         v['roles']=[body[2:] for body in v['bodies']]
         print('PLAY ordered_roles',name,v['roles'])
@@ -210,13 +219,13 @@ for phase,npc,wait,order in schedule:
         assert len(eq)==1 and 'None' not in eq
     for tag in 'AB':
         group=[v for n,v in selected.items() if n[0]==tag]
-        for k in ['FRAMES','FOLLOW','PIPE','IDLE','TOTAL']:
+        for k in ['TO_SAVE','POST_SAVE','FRAMES','FOLLOW','PIPE','IDLE','TOTAL']:
             print("PLAY compare",phase,npc,tag,k,stats([x for v in group for x in v[k]]))
         for j,k in enumerate(['entry','kill','grant','save','whole']):
             print("PLAY compare",phase,npc,tag,k,stats([v['elapsed'][j] for v in group]))
 for tag in 'AB':
     group=[v for n,v in cases.items() if n[0]==tag]
-    for k in ['FRAMES','FOLLOW','PIPE','IDLE','TOTAL']:
+    for k in ['TO_SAVE','POST_SAVE','FRAMES','FOLLOW','PIPE','IDLE','TOTAL']:
         print("PLAY report",tag,k,stats([x for v in group for x in v[k]]))
     for j,k in enumerate(['entry','kill','grant','save','whole']):
         print("PLAY report",tag,k,stats([v['elapsed'][j] for v in group]))
