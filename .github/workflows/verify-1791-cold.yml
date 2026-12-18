@@ -1,4 +1,4 @@
-name: Separate the graph worker queue and foreground join from item reads at the first actual strike
+name: Test one ordered walk from 1794 under saturated workers, immediate demand and two partial reads
 on:
   push:
     branches: [validation/1791-cold-main-ab]
@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        trial: [queued, free, immediate]
+        trial: [queued, free, immediate, mid]
     name: first-kill-${{ matrix.trial }}
     timeout-minutes: 90
     permissions:

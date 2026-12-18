@@ -3,7 +3,7 @@ from pathlib import Path
 from collections import defaultdict
 here=Path(__file__).parent
 base="989d2c24b3e6446cd35068492f03878f7e1acaf2"
-refs={'B':'7ae8dfd7526408caeab3e132f4dfdb72cbde8931'}
+refs={'B':'7d6496620f7c92d0cfe7243fd43bddabcaae256d'}
 
 tmp=Path(os.environ['RUNNER_TEMP'])
 work=Path(tempfile.mkdtemp(dir=tmp))
@@ -72,23 +72,15 @@ static func park_once() -> void:
 		var total:=Time.get_ticks_usec()-read_start
 		var join:=GACHA_GRAPHS.observed_join-prior_join
 		print("OBS READ ",Engine.get_process_frames()," ",item_id," ",read_start," ",total," ",join," ",total-join)''')
+    patch(gp,'static var _pending: Dictionary = {}','static var _pending: Dictionary = {}\nstatic var _finishing: Dictionary = {}')
     if tag=='B':
-        patch(gp,'var task := WorkerThreadPool.add_task','print("OBS SUBMIT ",Engine.get_process_frames()," ",id," ",Time.get_ticks_usec())\n\tvar task := WorkerThreadPool.add_task')
-        patch(gp,'\t_freeze(graph)\n\tanswers.append(inspect.call(graph))','''	var work_start:=Time.get_ticks_usec()
-	_freeze(graph)
-	var frozen:=Time.get_ticks_usec()
-	answers.append(inspect.call(graph))
-	print("OBS WORK ",work_start," ",frozen-work_start," ",Time.get_ticks_usec()-frozen)''')
-        patch(gp,'if WorkerThreadPool.wait_for_task_completion(job.task) != OK or answers.size() != 1: return','''var ready:=WorkerThreadPool.is_task_completed(job.task)
-	var wait_from:=Time.get_ticks_usec()
-	var success:=WorkerThreadPool.wait_for_task_completion(job.task)
-	var waited:=Time.get_ticks_usec()-wait_from
-	observed_join+=waited
-	print("OBS JOIN ",Engine.get_process_frames()," ",job.id," ",wait_from," ",waited," ",ready)
-	if success!=OK or answers.size()!=1:return''')
-    if tag=='A':patch(gp,'static var _pending: Dictionary = {}','static var _pending: Dictionary = {}\nstatic var _finishing: Dictionary = {}')
-    else:
-        patch(gp,'var canonical := _keep(job.builder)','var canonical := _keep(job.builder)\n\tprint("HANDOFF ",Engine.get_process_frames()," ",job.id," ",answers[0].missing.size()," ",answers[0].exclusions.size())')
+        patch(gp,'if not _pending.has("freeze"): _pending["freeze"] = {}','if not _pending.has("freeze"):\n\t\t\tpark_once()\n\t\t\t_pending["freeze"] = {}')
+        patch(gp,'while not build_step(gacha_craft_id, 0x7fffffff): pass','''var asked:=Time.get_ticks_usec()
+		var in_walk:=_pending.has("freeze")
+		var source_done: bool=_pending.finished
+		while not build_step(gacha_craft_id, 0x7fffffff): pass
+		print("OBS RESUME ",Engine.get_process_frames()," ",gacha_craft_id," ",in_walk," ",source_done," ",Time.get_ticks_usec()-asked)''')
+        patch(gp,'if _pending.has("book_step"):','if budget_usec==0x7fffffff:print("OBS SOURCE_REST ",Engine.get_process_frames()," ",gacha_craft_id," ",Time.get_ticks_usec()-started)\n\tif _pending.has("book_step"):')
     patch("scripts/ai_users/ai_user_source_body.gd","var configured: bool = preview.configure","var body_begin:=Time.get_ticks_usec()\n\tvar configured: bool = preview.configure")
     patch("scripts/ai_users/ai_user_source_body.gd","input_wait = []","print(\"BODY \",JSON.stringify([Engine.get_process_frames(),Time.get_ticks_usec()-body_begin,configured,preview.source_selection_status.get(\"sprite_id\",-1),preview.source_selection_status.get(\"role_actions\",{})]))\n\tinput_wait = []")
 def patch(path,old,new,all_matches=False):
@@ -110,7 +102,7 @@ def stats(values):
     return [len(v),round(statistics.mean(v)/1000,2),round(statistics.median(v)/1000,2),round(v[math.ceil(len(v)*.95)-1]/1000,2),round(max(v)/1000,2),sum(x>16000 for x in v),sum(x>50000 for x in v)]
 
 include("tests/qa_class_selection.gd")
-if os.environ['TRIAL']=='audit':
+if os.environ['TRIAL']=='free':
     for path in changed:
         (root/path).parent.mkdir(exist_ok=True,parents=True)
         (root/path).write_bytes(git("show",refs["B"]+":"+path))
@@ -223,7 +215,7 @@ patch('scripts/ai_users/ai_user_service.gd','\tstate.ensure_roster(int(STATE.rul
 patch(action,'\troot.size = Vector2i(1280, 720)','\tseed(1794)\n\troot.size = Vector2i(1280, 720)')
 patch(action,'\tDROPS.probing=true','\tworld.rng.seed=1794\n\tDROPS.probing=true')
 trial=os.environ['TRIAL']
-schedule=[{'queued':('queued',359,300,'ABBA'),'free':('free',359,300,'BAAB'),'immediate':('immediate',359,1,'ABBA')}[trial]]
+schedule=[{'queued':('queued',359,300,'BAAB'),'free':('free',359,300,'ABBA'),'immediate':('immediate',359,1,'BAAB'),'mid':('mid',359,87,'ABBA')}[trial]]
 if trial in ['free','queued']:
     (root/'override.cfg').write_text('[threading]\nworker_pool/max_threads=2\nworker_pool/low_priority_thread_ratio=0.5\n')
 
