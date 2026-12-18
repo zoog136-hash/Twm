@@ -64,6 +64,15 @@ def play(name,extra):
     lines=launch(name,['--script','res://'+action,'--','--source523-pack='+str(pack),'--pack='+str(pack/'ui'),'--mode=direct','--phone=1','--land=4','--x=33267','--y=32414']+extra)
     v={'trace':defaultdict(list),'graphs':[]}
     for line in lines:
+        if line.startswith('CLAIM '):
+            claim=json.loads(line[6:])
+            if claim[0]==1:print('PLAY claim',name,claim)
+        if line.startswith('COMPLETE '):
+            cost,ticks,sig=json.loads(line[9:])
+            print('PLAY complete',name,cost,len(ticks),sum(ticks),sig)
+            v['trace']['work'].append(cost)
+            v['trace']['ready'].append(sum(ticks))
+            v['trace']['slices'].extend(ticks)
         if line.startswith('TRACE '):
             item,phase,cost,done=json.loads(line[6:])
             v['trace'][phase].append(cost)
@@ -85,9 +94,11 @@ patch("scripts/loot/patch523_monster_drops.gd","var detail: Variant = reader.cal
 patch("scripts/world.gd","var hit_chance: float = _normal_attack_hit_chance(target, attack_kind)","var hit_chance: float = _normal_attack_hit_chance(target, attack_kind)\n\tif has_meta(\"test_roll\"):rng.state=get_meta(\"test_roll\")")
 patch("scripts/world.gd","var earned: Array[Dictionary] = LOOT_DROP.roll_detailed","if has_meta(\"test_roll\"):rng.seed=1791\n\tvar earned: Array[Dictionary] = LOOT_DROP.roll_detailed")
 graphpath="scripts/resources/current523_gacha_craft_data.gd"
+patch("scripts/resources/current523_gacha_craft_data.gd","var cached: Variant = cached_graph(gacha_craft_id)","var probe_start:=Time.get_ticks_usec()\n\tvar state_before:=_pending.has(\"freeze\")\n\tvar cached: Variant = cached_graph(gacha_craft_id)")
+patch("scripts/resources/current523_gacha_craft_data.gd","return _keep(builder).duplicate(false)","var output: Dictionary=_keep(builder).duplicate(false)\n\tprint(\"CLAIM \",JSON.stringify([gacha_craft_id,state_before,Time.get_ticks_usec()-probe_start]))\n\treturn output")
 vanilla=(root/graphpath).read_text()
 cases={}
-for i,tag in enumerate("ABBA"):
+for i,tag in enumerate("BAAB"):
     (root/graphpath).write_text(vanilla)
     if tag=='B':
         patch("scripts/resources/current523_gacha_craft_data.gd","var builder: Dictionary = _builder(gacha_craft_id)","var builder: Dictionary\n\t# A player can earn the book before its idle graph has finished.\n\t# Continue the exact, private builder for this archive and ID. Partial\n\t# freezes are post-order, so _keep safely skips completed subtrees.\n\tif not _pending.is_empty() and int(_pending.id)==gacha_craft_id and not str(_pending.key).is_empty() and str(_pending.key)==SOURCE.verified_key():\n\t\tbuilder=_pending\n\t\t_pending={}\n\telse:\n\t\tbuilder=_builder(gacha_craft_id)")
@@ -108,7 +119,7 @@ for tag in "AB":
     if not group:continue
     for k in ['FRAMES','IDLE']:print("PLAY report",tag,k,stats([x for v in group for x in v[k]]))
     for i,k in enumerate(['entry','kill','grant','save','whole']):print('PLAY report',tag,k,stats([v['elapsed'][i] for v in group]))
-    for k in ['freeze','construct','evidence','all','455','754']:
+    for k in ['freeze','construct','evidence','all','455','754','work','ready','slices']:
         values=[x for v in group for x in v['trace'][k]]
         if values:print('PLAY report',tag,k,stats(values),round(sum(values)/2000,2))
 print('PLAY equivalent',len({str(v['outcome']) for v in cases.values()}),len({str(sorted(v['graphs'])) for v in cases.values()}))

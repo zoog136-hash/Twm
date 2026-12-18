@@ -1,4 +1,4 @@
-name: Replay the same seeded physical hit on NPC 359 during original book graph preparation
+name: Reverse the drop trial and time completion of book 754 both interrupted and fully idle
 on:
   push:
     branches: [validation/1791-cold-main-ab]

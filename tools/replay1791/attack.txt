@@ -165,6 +165,24 @@ func run() -> void:
 	print("ACTION outcome ",JSON.stringify([npc_id,strikes,on_floor,paid-gold,receipt,path_ok,remaining,restored]))
 	print("ACTION elapsed ",JSON.stringify([enter_elapsed,hit,taken,saved,complete]))
 	print("FRAMES ",JSON.stringify(durations))
+	if restored:
+		var graphs: Script=DROPS.GACHA_GRAPHS
+		for round_id: int in 4:
+			graphs._graphs.clear()
+			graphs._pending={}
+			var t0:=Time.get_ticks_usec()
+			var samples: Array=[]
+			var completed:=false
+			while not completed:
+				var freeze_phase: bool=graphs._pending.has("freeze")
+				var begin:=Time.get_ticks_usec()
+				completed=graphs.build_step(1,2000)
+				if freeze_phase:samples.append(Time.get_ticks_usec()-begin)
+			var elapsed:=Time.get_ticks_usec()-t0
+			var ctx:=HashingContext.new()
+			ctx.start(HashingContext.HASH_SHA256)
+			ctx.update(var_to_bytes(graphs.describe(1)))
+			print("COMPLETE ",JSON.stringify([elapsed,samples,ctx.finish().hex_encode()]))
 	quit(0 if restored and path_ok and remaining==0 and not receipt.is_empty() and strikes>0 else 1)
 
 var durations: Array=[]
