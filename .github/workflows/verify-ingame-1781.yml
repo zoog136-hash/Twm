@@ -1,11 +1,11 @@
-name: Trace physical stack slots and locate existing original system controls
+name: Replay the original batch keypad at zero and one spare slot
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: private-slots-1787
+  group: private-inventory-1787-11
   cancel-in-progress: false
 jobs:
   review:
