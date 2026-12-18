@@ -3,8 +3,8 @@ from pathlib import Path
 from collections import defaultdict
 here=Path(__file__).parent
 base="8c29037089f49c88b0eb6882759b8a7805379960"
-refs={"A":base,"B":"1c6b659b89f520c7416f0e8d222efd405eb32a80","C":"f9153168c1fe3c42c267ac31a87bb98552ebf133"}
-suites={'shop':'ABBA','cards':'ACCA'}
+refs={"A":"8c29037089f49c88b0eb6882759b8a7805379960","B":"126fbc3bd60c84fff65a0262f16f5556a1e6e1d5","D":"1c6b659b89f520c7416f0e8d222efd405eb32a80"}
+suites={'shop':'ABDDBAAB'}
 tmp=Path(os.environ['RUNNER_TEMP'])
 work=Path(tempfile.mkdtemp(dir=tmp))
 engine=tmp/'Godot_v4.7.2-stable_linux.x86_64'
@@ -46,7 +46,7 @@ def apply(tag):
     patch(ui+'source_pack.gd','FRAME_HITCH.detail("ui.page_verified_decode",started)','FRAME_HITCH.detail("ui.page_verified_decode",started)\n\tFRAME_HITCH.detail("probe.page."+member.get_file(),started)')
     patch(ui+'sprite_scene.gd','var result: Dictionary=nested.configure(source_pack,member,inspection_only,project_binding.get("bindings",{}))','var child_at:=Time.get_ticks_usec()\n\tvar result: Dictionary=nested.configure(source_pack,member,inspection_only,project_binding.get("bindings",{}))\n\tFRAME_HITCH.detail("probe.config."+member.get_file(),child_at)')
     shoprt='scripts/shop/source523_shop_runtime.gd'
-    patch(shoprt,'var identity: Dictionary=catalog.shelf_identity' if tag=='B' else 'var identity: Dictionary=_source_item_identity(int(row.ItemClassID))','var identity_at:=Time.get_ticks_usec()\n\t'+('var identity: Dictionary=catalog.shelf_identity' if tag=='B' else 'var identity: Dictionary=_source_item_identity(int(row.ItemClassID))'))
+    patch(shoprt,'var identity: Dictionary=catalog.shelf_identity' if tag!='A' else 'var identity: Dictionary=_source_item_identity(int(row.ItemClassID))','var identity_at:=Time.get_ticks_usec()\n\t'+('var identity: Dictionary=catalog.shelf_identity' if tag!='A' else 'var identity: Dictionary=_source_item_identity(int(row.ItemClassID))'))
     patch(shoprt,'if identity.get("excluded")==true and not clan_box:', 'preload("res://scripts/boot/frame_hitch_log.gd").detail("probe.identity",identity_at)\n\tif identity.get("excluded")==true and not clan_box:')
     patch('scripts/ui/source_card_presentation.gd','static func detail(record: Dictionary, acquired: bool, detail_view: bool = true) -> Dictionary:', '''static var count_calls:=0
 static func detail(record: Dictionary, acquired: bool, detail_view: bool = true) -> Dictionary:
@@ -135,6 +135,13 @@ def report(suite,data):
                     if k.startswith(('card.ticket_reveal','ui.window_','store.','probe.','ui.page_','ui.scene_')):buckets[bucket,k,tag].append(v[0])
                 buckets[bucket,'frames',tag].extend(row['frames'])
     for k,v in sorted(buckets.items()):print('PLAY stats',*k,stats(v))
+apply('B')
+pages=launch('check-cold',['--script','res://tests/original_ui_page_cache_test.gd'])
+print('PLAY cache',[s[:300] for s in pages if 'ORIGINAL_UI_PAGE_CACHE_RESULT' in s])
+for manifest in (pack/'ui').rglob('original_ui.json'):
+    raw=manifest.read_bytes()
+    info=json.loads(raw)
+    print('PLAY atlas',hashlib.sha256(raw).hexdigest(),[(k,entry.get('bytes')) for k,entry in info.get('files',{}).items() if k.endswith(('Atlas_Texture2.png','Atlas_Texture4.png'))])
 for suite,order in suites.items():
     sigs=set()
     data=[]
