@@ -1,11 +1,11 @@
-name: Replay the public 1789 signed client through private World Tree craft and all three reward paths
+name: Check both existing 1789 craft outputs across private upgrade and signed APK recovery
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: private-stage-1787-49
+  group: private-stage-1787-50
   cancel-in-progress: false
 jobs:
   review:
