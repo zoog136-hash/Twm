@@ -91,7 +91,12 @@ env.update(XDG_DATA_HOME=str(profile/'data'),XDG_CONFIG_HOME=str(profile/'config
            TWILIGHT_ENTRY_RESULT=str(receipt),TWILIGHT_FULLSTARTUP_CONDITION="first",
            TWILIGHT_BAKE_DISK_REQUIRED="1",TWILIGHT_FULLSTARTUP_MOVEMENT_PROBE="1",
            TWILIGHT_EXPECT_STARTUP_SOURCE=src,TWILIGHT_BUILD_PREPARED_STARTUP="1")
-messages,elapsed=prep.run_game(engine,candidate,root/'tools/boot/benchmark_full_startup.gd',clean,independent,env,1550)
+runtime=work/'local-full-android.pck'
+full=prep.export(engine,'Android',runtime,dict(os.environ),800)
+producers=prep.producer_members(full)
+assert producers | prep.producer_members(new) == producers
+note('same exported script producers',len(producers),len(prep.producer_members(new)))
+messages,elapsed=prep.run_game(engine,runtime,root/'tools/boot/benchmark_full_startup.gd',clean,independent,env,1550)
 result=json.loads(receipt.read_bytes())
 assert result['ok'] and result['startup_source_key']==src and result['phases_us']['first_movement_engine_us']>0
 assert not re.search(r"\bseed=true\b[^\n]*\bresult=hit\b", messages)
