@@ -1,11 +1,11 @@
-name: Separate the S32 site counter from the benchmark transition result
+name: Trace the first field hunt from the installed AUTO pad with new and restored characters
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: private-stage-1787-44
+  group: private-stage-1787-45
   cancel-in-progress: false
 jobs:
   review:
