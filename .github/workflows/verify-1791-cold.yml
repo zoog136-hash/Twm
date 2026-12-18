@@ -1,4 +1,4 @@
-name: Test the exact authorized 1791 startup ZIP before and after mounting the public 1792 update
+name: Reprove same approved 899581949 selection after shop and card changes with the signed 1791 client
 on:
   push:
     branches: [validation/1791-cold-main-ab]
@@ -72,11 +72,45 @@ jobs:
           curl -fsSL --retry 4 -o target.json https://github.com/zoog136-hash/-/releases/download/playtest-latest/update.json
           curl -fsSL --retry 4 -o target.pck https://github.com/zoog136-hash/-/releases/download/playtest-latest/twilight-update-1792.pck
           echo "da208a34aac27b8569e2bc3c2b4101b5274c31f3ca9cf206d93e9b2f6b16bcdf  target.pck"| sha256sum --check
+      - name: Use release export template and same Android toolchain
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/templates.tpz" "https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz"
+          tpl="$HOME/.local/share/godot/export_templates/4.7.2.stable"
+          mkdir -p "$tpl"
+          unzip -qj "$RUNNER_TEMP/templates.tpz" templates/android_release.apk templates/android_debug.apk -d "$tpl"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+          python3 tools/check_no_legacy_resources.py --root .
+          df -h .
+      - name: Configure Android SDK in Godot editor settings
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import os,re
+          p=Path.home()/'.config/godot/editor_settings-4.tres'
+          p.parent.mkdir(parents=True,exist_ok=True)
+          data=p.read_text() if p.exists() else '[gd_resource type="EditorSettings" format=3]\n\n[resource]\n'
+          if '[resource]' not in data:
+              data+='\n[resource]\n'
+          for key,value in [('export/android/android_sdk_path',os.environ['ANDROID_HOME']),('export/android/java_sdk_path',os.environ['JAVA_HOME'])]:
+              entry=key+' = "'+value.replace('\\','/')+'"'
+              reg=r'^'+re.escape(key)+r'\s*=.*$'
+              if re.search(reg,data,re.M):
+                  data=re.sub(reg,lambda _:entry,data,flags=re.M)
+              else:
+                  data+='\n'+entry+'\n'
+          p.write_text(data)
+          print('EDITOR_CONFIG_OK',p, 'bytes',p.stat().st_size)
+          for line in data.splitlines():
+              if line.startswith('export/android/'):print(line)
+          PY
       - name: Exercise existing approval, unsealed carry, ZIP choice, first movement and character data
         shell: bash
         run: |
           set -euo pipefail
-          for revision in 8c7d51b3d5d35920036863cd2f1304ff3c9b3ce0; do
+          for revision in 54922bb8aa755c35c32c85a73f2f56057418e3ce; do
             git fetch --depth=1 --filter=blob:none --no-tags origin "$revision"
             git worktree add --detach "$RUNNER_TEMP/test-$revision" "$revision"
             (
