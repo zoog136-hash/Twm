@@ -3,7 +3,7 @@ from pathlib import Path
 from collections import defaultdict
 here=Path(__file__).parent
 base="989d2c24b3e6446cd35068492f03878f7e1acaf2"
-refs={}
+refs={'B':'b135a193e646acc8663d5493c51adc3ab86abae6'}
 
 tmp=Path(os.environ['RUNNER_TEMP'])
 work=Path(tempfile.mkdtemp(dir=tmp))
@@ -18,7 +18,11 @@ def launch(name,options):
     profile=work/name
     assert not profile.exists()
     env=dict(os.environ,XDG_DATA_HOME=str(profile/'data'),XDG_CONFIG_HOME=str(profile/'config'),XDG_CACHE_HOME=str(profile/'cache'))
-    p=subprocess.run([engine,'--headless','--path',root,*options],cwd=root,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=680)
+    try:
+        p=subprocess.run([engine,'--headless','--path',root,*options],cwd=root,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=320)
+    except subprocess.TimeoutExpired as exc:
+        for s in (exc.stdout or b"").decode(errors="replace").splitlines()[-24:]:print("PLAY diagnostic timeout",name,s[:175])
+        raise
     lines=p.stdout.splitlines()
     errors=[s for s in lines if 'SCRIPT ERROR' in s or 'Parse Error' in s or s.startswith('ERROR:')]
     if p.returncode or errors:
@@ -36,9 +40,12 @@ for tag,sha in refs.items():
         print('PLAY revision',tag,sha,diff)
         assert all(p.endswith('.gd') and p.startswith(('scripts/','tests/')) for p in diff)
         changed.update(diff)
-for path in changed:
-    (root/path).parent.mkdir(exist_ok=True,parents=True)
-    (root/path).write_bytes(git('show',refs['B']+':'+path))
+def set_candidate(tag):
+    for path in changed:
+        if path.startswith("scripts/"):
+            (root/path).write_bytes(git("show",(base if tag=="A" else refs["B"])+":"+path))
+    patch("scripts/ai_users/ai_user_source_body.gd","var configured: bool = preview.configure","var body_begin:=Time.get_ticks_usec()\n\tvar configured: bool = preview.configure")
+    patch("scripts/ai_users/ai_user_source_body.gd","input_wait = []","print(\"BODY \",JSON.stringify([Engine.get_process_frames(),Time.get_ticks_usec()-body_begin,configured,preview.source_selection_status.get(\"sprite_id\",-1),preview.source_selection_status.get(\"role_actions\",{})]))\n\tinput_wait = []")
 def patch(path,old,new,all_matches=False):
     p=root/path
     s=p.read_text()
@@ -64,11 +71,12 @@ def play(name,extra):
     lines=launch(name,['--script','res://'+action,'--','--source523-pack='+str(pack),'--pack='+str(pack/'ui'),'--mode=direct','--phone=1','--land=4','--x=33267','--y=32414']+extra)
     v={'trace':defaultdict(list),'graphs':[]}
     for line in lines:
+        if line.startswith('BODY '):print('PLAY body',name,line[5:])
         if line.startswith('MEASURE '):
             marks=json.loads(line[8:])
             v['marks']=marks
             for i in range(0,len(marks),25): print('PLAY marks',name,json.dumps(marks[i:i+25],separators=(',',':')))
-        if line.startswith('SLOW '):print('PLAY slow',name,line[5:][:1100])
+        if line.startswith('SLOW '):print('PLAY slow',name,line[5:][:2050])
         if line.startswith('CLAIM '):
             claim=json.loads(line[6:])
             if claim[0]==1:print('PLAY claim',name,claim)
@@ -86,11 +94,12 @@ def play(name,extra):
         if line.startswith('GRAPH '):v['graphs'].append(line)
         if line.startswith("ACTION "):
             print("PLAY",name,line[:820])
-            if line.startswith(("ACTION outcome ","ACTION elapsed ")):v[line.split()[1]]=json.loads(line.split(' ',2)[2])
+            if line.startswith(("ACTION outcome ","ACTION elapsed ","ACTION floor ","ACTION definitions ")):v[line.split()[1]]=json.loads(line.split(' ',2)[2])
         if line.startswith(('IDLE ','FRAMES ','FOLLOW ')):
             k,val=line.split(' ',1)
             v[k]=json.loads(val)
             print('PLAY',name,k,stats(v[k]))
+            print("PLAY series",name,k,','.join(map(str,v[k])))
     return v
 
 patch("scripts/world.gd","var hit_chance: float = _normal_attack_hit_chance(target, attack_kind)","var hit_chance: float = _normal_attack_hit_chance(target, attack_kind)\n\tif has_meta(\"test_roll\"):rng.state=get_meta(\"test_roll\")")
@@ -142,10 +151,35 @@ patch(hp,"var elapsed: int = maxi(0, Time.get_ticks_usec() - started_usec)\n\tif
 patch(hp,'static var _details: Dictionary = {}','static var _watching:=false\nstatic var _spans: Array=[]\nstatic var _details: Dictionary = {}')
 patch(action,'previous=click','HITCH._watching=true\n\tprevious=click')
 patch(action,'print("SLOW ",JSON.stringify(slow))','print("SLOW ",JSON.stringify([slow,HITCH._spans]))')
-for npc,phase,wait in [(359,"freeze",280),(359,"build",280),(359,"early",10),(362,"freeze",280),(361,"freeze",280),(359,"late",520)]:
-    name=str(npc)+phase
-    print("PLAY begin",name)
-    try:v=play(name,["--idle="+str(wait),"--trigger="+phase,"--npc="+str(npc),"--seed=1791"])
-    except Exception as exc:
-        print("PLAY failed",name,exc)
-        if npc==359:raise
+
+trial=os.environ['TRIAL']
+schedule=[{'freeze':('freeze',359,300,'ABBA'),'build':('build',359,300,'BAAB'),'control':('freeze',362,300,'BAAB')}[trial]]
+
+cases={}
+for phase,npc,wait,order in schedule:
+    for i,tag in enumerate(order):
+        set_candidate(tag)
+        name=tag+str(i)+'_'+str(npc)+'_'+phase
+        print("PLAY begin",name)
+        v=play(name,["--idle="+str(wait),"--trigger="+phase,"--npc="+str(npc),"--seed=1791"])
+        assert v['outcome'][0:2]==[npc,1] and v['outcome'][-3:]==[True,0,True]
+        cases[name]=v
+        v['TOTAL']=[v['elapsed'][0]]+v['IDLE']+v['FRAMES']+v['FOLLOW']
+        v['PIPE']=v['FRAMES']+v['FOLLOW']
+    selected={n:v for n,v in cases.items() if n[2:]=='_'+str(npc)+'_'+phase}
+    for key in ['floor','outcome','definitions']:
+        eq={str(v.get(key)) for v in selected.values()}
+        print("PLAY equivalent",phase,npc,key,len(eq),list(eq)[:2])
+        if key!='definitions':assert len(eq)==1 and 'None' not in eq
+    for tag in 'AB':
+        group=[v for n,v in selected.items() if n[0]==tag]
+        for k in ['FRAMES','FOLLOW','PIPE','IDLE','TOTAL']:
+            print("PLAY compare",phase,npc,tag,k,stats([x for v in group for x in v[k]]))
+        for j,k in enumerate(['entry','kill','grant','save','whole']):
+            print("PLAY compare",phase,npc,tag,k,stats([v['elapsed'][j] for v in group]))
+for tag in 'AB':
+    group=[v for n,v in cases.items() if n[0]==tag]
+    for k in ['FRAMES','FOLLOW','PIPE','IDLE','TOTAL']:
+        print("PLAY report",tag,k,stats([x for v in group for x in v[k]]))
+    for j,k in enumerate(['entry','kill','grant','save','whole']):
+        print("PLAY report",tag,k,stats([v['elapsed'][j] for v in group]))
