@@ -1,11 +1,11 @@
-name: Measure duplicate general merchant shelf reads through original touches and checkout
+name: Verify the official World Tree release bytes and exact startup ticket on signed Android
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: private-1790-stage-62
+  group: private-1790-stage-63
   cancel-in-progress: false
 jobs:
   review:
@@ -18,60 +18,45 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: zoog136-hash/-
-          ref: af9edfb06b23f864bfa20a735cba6d40760d2637
+          ref: 8c29037089f49c88b0eb6882759b8a7805379960
           persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          repository: zoog136-hash/-
-          ref: 78225fa1aefcb02c3e7bf4600d685a0c1712d854
-          path: .validation
-          persist-credentials: false
-          sparse-checkout: tools/validation
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          path: .review
-      - name: Read six pinned game parts and approved A2
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Download the published bytes and verify the exact reviewed commit
         shell: bash
         run: |
           set -euo pipefail
-          fetch_part() {
-            local out="$RUNNER_TEMP/input-$3.zip"
-            for attempt in 1 2 3; do
-              if gh api "repos/zoog136-hash/twm/releases/assets/$1" -H 'Accept: application/octet-stream' > "$out" && echo "$2  $out" | sha256sum --check --status; then return 0; fi
-              sleep 10
-            done
-            return 1
-          }
-          fetch_part 866739898 e9bb9c743765f58898da6ee968865b0509b61ae07f1918e2edc9239574279347 1
-          fetch_part 866739892 2cf529c7b0bad8529a17ab3b49368707558f8fbfccbfd5206aa5355cb0d13083 2
-          fetch_part 866739900 bfdd46b56adc153706099719200f2adb10315ba12c668501c3ed1af38ec8826d 3
-          fetch_part 866739896 4043d1d363356e5d6112ba9ea400a7d1a277dfcf1aa87b7556cac72d74c072f8 4
-          fetch_part 866739903 e310914c9aba284b5250dcb9b9bdd1c70510c972ca13c5cfc4bc39956b5ae2a6 5
-          fetch_part 866753761 21e42d4b4afcc6413060ebe085ddb8d0a4ee9e1126c57433414fa9db9a05931e 6
-          fetch_part 868082578 aec16e19eafaca02e08ac4d261022074c46cf00e28feffe696469d0d52f7e1fe 7
-      - name: Check every private member before cold reads
-        run: python3 .validation/tools/validation/game_inputs.py
-      - name: Install pinned Godot
-        shell: bash
-        run: |
-          set -euo pipefail
-          curl -L --fail --retry 2 -o "$RUNNER_TEMP/godot.zip" https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
-          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
-          chmod +x "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
-      - name: Validate installed map and resource paths
-        run: |
-          python3 tools/check_no_legacy_resources.py --root .
-          python3 tools/ci_core_map_pack.py --output "$RUNNER_TEMP/core-source-pack"
-      - name: Exercise independent game paths
-        env:
-          TWILIGHT_SOURCE_MAP_PACK: ${{ runner.temp }}/core-source-pack
-          PYTHONPATH: .validation/tools/validation
-        run: |
-          python3 -u .review/tools/check.py > "$RUNNER_TEMP/play.log" 2>&1 || {
-            grep -E '^(PAIR_JOB |PLAY |Traceback|  File |ERROR:|SCRIPT ERROR:|[A-Za-z]+Error:)' "$RUNNER_TEMP/play.log" | tail -180 | cut -c1-900
-            exit 1
-          }
-          grep -E '^(PAIR_JOB |PLAY |177[89]-|1781-|candidate-)' "$RUNNER_TEMP/play.log" | cut -c1-1100
+          base="https://github.com/zoog136-hash/-/releases/download/playtest-latest"
+          dst="$RUNNER_TEMP"
+          for delay in 0 4 10 20 30; do
+            sleep "$delay"
+            if curl -fsSL --max-time 45 --max-filesize 16384 -H 'Cache-Control: no-cache' -o "$dst/update.json" "$base/update.json" && jq -e '.commit=="8c29037089f49c88b0eb6882759b8a7805379960" and .sealed==true' "$dst/update.json"; then break; fi
+          done
+          jq -e '.commit=="8c29037089f49c88b0eb6882759b8a7805379960" and .sealed==true and (.file | test("^twilight-update-[0-9]+[.]pck$"))' "$dst/update.json"
+          name=$(jq -r .file "$dst/update.json")
+          curl -fsSL --retry 4 -o "$dst/game.pck" "$base/$name"
+          curl -fsSL --retry 4 -o "$dst/game.apk" "$base/TWILIGHT.apk"
+          python3 tools/android/replay_published_startup.py verify-publication --update "$dst/game.pck" --feed "$dst/update.json" --commit 8c29037089f49c88b0eb6882759b8a7805379960 --base-url "$base" --apk "$dst/game.apk"
+          sha256sum "$dst/game.pck" "$dst/game.apk" "$dst/update.json"
+          jq -c '{version_name,version_code,commit,size,sha256,sealed,compat_key,new_apk_line}' "$dst/update.json"
+
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          "$signer" verify --print-certs "$dst/game.apk" | grep -i -F 'a80f981794b8c7fe8c44a0ff52a5d65a8550b703f7046416a13151e17c8f8213'
+          PYTHONPATH=tools/android:tools/boot python3 - <<'PY'
+          from pathlib import Path
+          import os,json
+          import startup_ota as ota
+          from build_startup_bakes import REQUIRED
+          tmp=Path(os.environ['RUNNER_TEMP'])
+          p=ota.read_pack(tmp/'game.pck')
+          receipt=json.loads(p.metadata[ota.SEED])
+          reuse=json.loads(p.metadata[ota.PROOF])
+          index="ab0fc63ba3bbbd0d128c103bcbb2422cb604d956bdc116f35e9b1825f79650d8"
+          digest="3e4854956d65a80da918e00d7d2c964824abbf9fd8f3b82c802d1a8f35233a92"
+          assert receipt['archives']==[dict(index_sha256=index,archive_bytes=93073044,archive_sha256=digest)]
+          assert receipt['release_tag']=='startup-523.1790'
+          rows=reuse['sources'][receipt['source']][index]
+          assert len(rows)==445 and len(REQUIRED)==9 and REQUIRED<=rows.keys()
+          assert not any(digest==v[1] or name.endswith("twilight523-startup-01.zip") for name,v in p.members.items())
+          feed=json.loads((tmp/'update.json').read_bytes())
+          assert not feed.get('new_apk_line') and feed['compat_key']=='3d70e47cca23ffc4237db51ba7bfb0f3bdcf1271e8029e811c6edaf496b1503f'
+          print("VERIFIED_RECEIPT",receipt,len(rows),len(REQUIRED))
+          PY
