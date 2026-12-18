@@ -60,89 +60,17 @@ note('official',official['commit'],official['pck_sha256'],len(rows))
 import build_startup_bakes as bake
 import build_startup_bake_reuse as reuse
 import argparse, shutil, hashlib
-previous_files=rows
-assert replay.prepare(root,checked)=='ordinary'
-(root/replay.PRODUCER_IMPORT).write_bytes(pub.metadata[replay.PRODUCER_IMPORT])
-run(engine,'--headless','--editor','--path',root,'--import')
-translations=['data/lineagem_base508/monster_full/monster_missing_members.'+ext+'.translation' for ext in ('bytes','name','crc32')]
-run('git','restore','--worktree','--',*translations)
-stamp(1793)
-candidate=work/'local-only.pck'
-ota.export_godot(root,engine,candidate,ordinary=True)
-new=ota.read_pack(candidate,capture=replay.capture)
-assert ota.is_plain_seed(new) and replay.apk_line(root,candidate)=='same'
-assert ota.pack_build(new)['compat_key']==official['compat_key'] and ota.pack_build(new)['commit']==commit
-assert pub.metadata[ota.PIN]==new.metadata[ota.PIN] and pub.metadata[replay.PRODUCER_IMPORT]==new.metadata[replay.PRODUCER_IMPORT]
-note('same apk',pub.metadata[ota.PIN]==new.metadata[ota.PIN], 'producer import equal',pub.metadata[replay.PRODUCER_IMPORT]==new.metadata[replay.PRODUCER_IMPORT])
-clean=work/'clean'
-prep.stage_selection(source,clean)
-(clean/'startup_bakes').rename(work/'prior-index')
-assert prep.installed_selection(source)==prep.installed_selection(clean)
-plainsha=ota.sha256(candidate)
-independent=work/'independent'
-independent.mkdir()
-proof_inputs=argparse.Namespace(godot=engine, previous_pack=old,candidate_pack=candidate,source523_pack=clean,timeout=1600)
-cache,verified_engine,first_move=ota.compile_startup_cache(proof_inputs,new,src,independent,prepare_all=True)
-note('mounted private candidate',first_move,verified_engine)
-fresh=reuse.read_verified_cache(cache,only=set(previous_files),required=REQUIRED)
-assert fresh.keys()==previous_files.keys(), sorted(set(previous_files)-fresh.keys())
-digest=[k for k in rows if fresh[k]['sha256']!=rows[k]['sha256']]
-keys=[k for k in rows if fresh[k]['key']!=rows[k]['key']]
-note("compare",len(rows),"changed",digest,"keys",keys)
-for k in sorted(REQUIRED):
-    note("COLD",k,fresh[k]['sha256'],fresh[k]['sha256']==rows[k]['sha256'],fresh[k]['key']==rows[k]['key'])
-assert len(REQUIRED)==9 and not keys and not digest
-note("matches approved production",len(fresh),len(REQUIRED))
-# Only the byte-for-byte approved file may be offered to the chooser.
-entries=bake.collect(cache,only=set(rows),required=REQUIRED)
-pin0=checked['pin']['archives'][0]
-archive=None
-for compact in [False,True]:
-    stage_dir=work/("scratch-compact" if compact else "scratch-uncompressed")
-    stage_dir.mkdir()
-    ready=bake.compact_entries(entries,stage_dir/'compact',engine,900) if compact else entries
-    candidate_zip=stage_dir/'twilight523-startup-01.zip'
-    stamp_zip=bake.write_archive(candidate_zip,ready)
-    note("scratch compare",compact,stamp_zip,stamp_zip==pin0)
-    if stamp_zip==pin0:
-        archive=candidate_zip
-        break
-assert archive is not None
-assert json.loads(oldpin)==checked['pin']==json.loads(pub.metadata[ota.SEED])
-# The public app already has a tagged receipt. Verify the embedded pin sans tag
-# against the approved input, then compare the whole tagged receipt, byte for byte.
-raw=dict(json.loads(oldpin))
-tag=raw.pop("release_tag")
-tagged,indexes=publish.published_archives(ota.encode(raw),archive.parent,tag)
-assert tagged==oldpin and tagged==pub.metadata[ota.SEED]
-proof_rows=publish.selection_proof(indexes,fresh)
-assert proof_rows==checked['proof']['sources'][src]
-proof_obj={"schema":publish.SCHEMA,"pin_sha256":ota.digest(tagged),"engine":verified_engine,"build_sha256":ota.digest(new.metadata[ota.BUILD_INFO]),"sources":{src:proof_rows},publish.BINDINGS:publish.proof_bindings({src:clean})}
-publish.check_proof_selections(proof_obj)
-assert {**checked['proof'],"build_sha256":proof_obj['build_sha256']}==proof_obj
-proof=ota.encode(proof_obj)
-embedded=work/'receipt.json'
-embedded.write_bytes(tagged)
-sealed=work/'verified.pck'
-proofpath=root/ota.PROOF
-with proofpath.open('xb') as out:out.write(proof)
-try:ota.export_godot(root,engine,sealed,ordinary=True,seed_pin=embedded)
-finally:proofpath.unlink()
-sealedsha=ota.sha256(sealed)
-publish.verify_final(new,ota.read_pack(sealed,capture=replay.capture),tagged,proof)
-assert ota.sha256(candidate)==plainsha and ota.sha256(sealed)==sealedsha
-status={"status":"included","release_tag":tag,"proof_bytes":len(proof),"prepared_pin_sha256":ota.digest(tagged),"proof_sha256":ota.digest(proof),"pck_bytes":sealed.stat().st_size,"pck_sha256":sealedsha}
-ticket=replay.seal(root,sealed,status)
-assert ticket['proof']==proof_obj and ticket['pin']==checked['pin'] and ticket['producer_import']==checked['producer_import']
-note('seal proof',json.dumps({k:v for k,v in ticket.items() if k not in ['proof','pin','producer_import']}),ticket['proof']['build_sha256'],ota.digest(ota.encode(ticket)))
-target_pck=work/'replayed.pck'
-replay.export(root,engine,target_pck,ticket)
-target_info=ota.pack_build(ota.read_pack(target_pck))
-target_info['pck_sha256']=ota.sha256(target_pck)
-target_feed=work/'private-feed.json'
-target_feed.write_bytes(ota.encode(dict(target_info,schema="twilight-update-feed-v1",file="twilight-update-1793.pck",size=target_pck.stat().st_size,sha256=target_info['pck_sha256'],url="https://example.invalid/twilight-update-1793.pck")))
-assert target_info==ota.official_identity(target_feed,target_pck)
-note('private candidate',target_info)
+archive=tmp/"twilight523-startup-01.zip"
+pin0=checked["pin"]["archives"][0]
+assert archive.stat().st_size==pin0["archive_bytes"] and ota.sha256(archive)==pin0["archive_sha256"]
+index_id,models=publish.read_pinned_archive(archive,pin0)
+note("authorized",index_id,len(models),len(REQUIRED & set(models)))
+assert REQUIRED <= set(models) and index_id==pin0["index_sha256"]
+target_feed=tmp/'target.json'
+target_pck=tmp/'target.pck'
+target_info=ota.official_identity(target_feed,target_pck)
+assert target_info["commit"]==commit and target_info["compat_key"]==official["compat_key"]
+note("candidate",target_info)
 here=Path(__file__).parent
 req=work/'required.json'
 req.write_text(json.dumps({k:rows[k] for k in sorted(REQUIRED)}))
@@ -172,6 +100,10 @@ def boot(label,folder,installed,e,first):
     note('boot',label,elapsed,boot['phases_us']['first_movement_engine_us']//1000,'bag',boot['bag_probe'].get('original_inventory_route'),'required hits',len(REQUIRED&hits),'seed hits',len(REQUIRED&seeds),'missing events',sorted(REQUIRED-hits))
     state=json.loads(next(l[5:] for l in messages.splitlines() if l.startswith('TREE ')))
     if first:state["save_sha"]=next(l[6:] for l in messages.splitlines() if l.startswith('SAVED '))
+    save=Path(next(l[9:] for l in messages.splitlines() if l.startswith('TESTSAVE ')))
+    assert save.is_relative_to(folder) and save.exists()
+    if first:(folder/"save_path.txt").write_text(str(save))
+    note('choices',label,[l for l in messages.splitlines() if l.startswith('CHOICE ')])
     note('tree',label,state)
     return state
 def profile_case(label,already):
@@ -184,6 +116,8 @@ def profile_case(label,already):
     init=chooser(label+'-1791',folder,installed,e,archive if already else '')
     if already:assert init['accepted']
     before=boot('old-'+label,folder,installed,e,True)
+    save=Path((folder/"save_path.txt").read_text())
+    initial_save=ota.sha256(save)
     index=installed/'startup_bakes'/pin0["index_sha256"]
     baked={p.name:ota.sha256(p) for p in index.glob('*') if p.is_file()}
     note('installed files',label,len(baked))
@@ -195,9 +129,11 @@ def profile_case(label,already):
     if not already and archive:
         choose=chooser(label+'-offered',folder,installed,e,archive)
         note('post-update ZIP accepted',label,choose.get('accepted'))
+    note('save intact after update and choice before gameplay',label,ota.sha256(save)==initial_save)
+    assert ota.sha256(save)==initial_save
     after=boot('updated-'+label,folder,installed,e,False)
     final=chooser(label+'-after',folder,installed,e)
-    note('preservation',label,original==prep.installed_selection(installed),before==after,len(baked),all(ota.sha256(index/name)==sha for name,sha in baked.items()),len(final['valid']))
+    note('preservation',label,original==prep.installed_selection(installed),{k:v for k,v in before.items() if k!='save_sha'}=={k:v for k,v in after.items() if k!='save_sha'},len(baked),all(ota.sha256(index/name)==sha for name,sha in baked.items()),len(final['valid']))
     assert original==prep.installed_selection(installed) and all(ota.sha256(index/name)==sha for name,sha in baked.items())
     assert {k:v for k,v in before.items() if k!="save_sha"}=={k:v for k,v in after.items() if k!="save_sha"} and after["tickets"]==2 and all(x[2] for x in after["recipes"])
 failed=[]

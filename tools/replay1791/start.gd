@@ -132,6 +132,14 @@ func _run() -> void:
 		var expected: int=361052 if craft_id==251312 else 361142
 		var valid: bool=record.get("inputs",[]).size()==1 and record.inputs[0].ItemClassID==361032 and record.inputs[0].Amount==1 and record.outputs.size()==1 and record.outputs[0].ItemClassID==expected and record.outputs[0].Amount==1 and record.outputs[0].Probability==1000000
 		recipes.append([craft_id,expected,valid])
+	var policy: Script=load("res://scripts/shop/market_removal_policy523.gd")
+	for box: int in [361052,361142]:
+		var choices: Array=policy._direct_contents(box)
+		var kept:=0
+		for choice: int in choices:
+			if policy.exempt(choice):kept+=1
+		print("CHOICE ",box," ",choices.size()," ",kept)
+	print("TESTSAVE ",ProjectSettings.globalize_path(world.save_path()))
 	print("TREE ",JSON.stringify({"id":id,"tickets":world.inventory.get(key,0),"gold":world.gold,"lv":world.level,"recipes":recipes,"save_sha":FileAccess.get_sha256(world.save_path()) if FileAccess.file_exists(world.save_path()) else ""}))
 	if OS.get_environment("TWILIGHT_FULLSTARTUP_MOVEMENT_PROBE")=="1":await _probe_movement(world)
 	if OS.get_environment("TWILIGHT_BUILD_PREPARED_STARTUP")=="1":
