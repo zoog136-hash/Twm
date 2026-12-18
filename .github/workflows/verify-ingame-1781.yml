@@ -1,11 +1,11 @@
-name: Check both existing 1789 craft outputs across private upgrade and signed APK recovery
+name: Match recovery to the original 1789 receipt and replay old boxes on signed and candidate clients
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: private-stage-1787-50
+  group: private-stage-1787-51
   cancel-in-progress: false
 jobs:
   review:

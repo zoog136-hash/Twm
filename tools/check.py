@@ -217,11 +217,12 @@ def measure(profile,install,name,first,updated):
     opts=profile/'opts.json'
     result=profile/(name+'.json')
     opts.write_text(json.dumps(prep.make_options(install)))
+    expected_pin=parts[0] if updated else checked["pin"]["archives"][0]
     game=dict(profile_env(profile),TWILIGHT_ENTRY_OPTIONS=str(opts),TWILIGHT_ENTRY_RESULT=str(result),
           TWILIGHT_FULLSTARTUP_CONDITION='first' if first else 'next',TWILIGHT_BAKE_DISK_REQUIRED='1',
           TWILIGHT_FULLSTARTUP_MOVEMENT_PROBE='1',TWILIGHT_FULLSTARTUP_BAG_PROBE='1',
           TWILIGHT_EXPECT_STARTUP_OTA_SHA=digest if updated else '',TWILIGHT_EXPECT_STARTUP_SOURCE=src,
-          MEASURE_LENGTH=str(pin1['archive_bytes']),MEASURE_HASH=pin1['archive_sha256'])
+          MEASURE_LENGTH=str(expected_pin['archive_bytes']),MEASURE_HASH=expected_pin['archive_sha256'])
     out,wall=prep.run_game(engine,old,probe,install,profile,game,1200)
     data=json.loads(result.read_bytes())
     obs=json.loads(next(x[len('CHECK_PRODUCTS '):] for x in out.splitlines() if x.startswith('CHECK_PRODUCTS ')))
