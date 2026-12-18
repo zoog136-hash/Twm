@@ -1,6 +1,9 @@
 import os, zipfile, re, hashlib, json
 from pathlib import Path
-with zipfile.ZipFile(Path(os.environ["RUNNER_TEMP"])/'input-7.zip') as z:
+for part in [1,6]:
+  with zipfile.ZipFile(Path(os.environ["RUNNER_TEMP"])/f'input-{part}.zip') as z:
+    print("PLAY zip",part,[n for n in z.namelist() if n.endswith("original_ui.json")])
+    if 'source523/ui/original_ui.json' not in z.namelist():continue
     b=z.read('source523/ui/original_ui.json')
     assert hashlib.sha256(b).hexdigest()=='5cfa18bb592e9aeacbf1a2ea2a6a79e706c006c4b6318a9b10cf38da980b5be2'
     ui=json.loads(b)

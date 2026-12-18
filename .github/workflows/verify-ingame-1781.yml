@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ui-1787-trace-12
+  group: ui-1787-trace-13
   cancel-in-progress: false
 jobs:
   review:
@@ -51,6 +51,7 @@ jobs:
 
 
 
-          fetch_part 868082578 aec16e19eafaca02e08ac4d261022074c46cf00e28feffe696469d0d52f7e1fe 7
+          fetch_part 866739898 e9bb9c743765f58898da6ee968865b0509b61ae07f1918e2edc9239574279347 1
+          fetch_part 866753761 21e42d4b4afcc6413060ebe085ddb8d0a4ee9e1126c57433414fa9db9a05931e 6
       - name: Check node references
         run: python3 .review/tools/check.py
