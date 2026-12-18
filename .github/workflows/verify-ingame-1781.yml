@@ -1,11 +1,11 @@
-name: Observe original lobby to first movement and restored inventory receipt boundaries
+name: Time verified table opens and first joins before and after field cache release
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: private-stage-1787-37
+  group: private-stage-1787-38
   cancel-in-progress: false
 jobs:
   review:
