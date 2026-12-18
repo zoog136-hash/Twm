@@ -1,0 +1,79 @@
+from pathlib import Path
+from collections import Counter
+import json, os, sys, re, subprocess, zipfile
+root=Path.cwd()
+sys.path[:0]=[str(root/'tools/android'),str(root/'tools/boot')]
+import published_startup as publish
+import replay_published_startup as replay
+import startup_ota as ota
+import prepare_private_startup as prep
+from build_startup_bakes import REQUIRED
+tmp=Path(os.environ['RUNNER_TEMP'])
+work=tmp/('proof-'+sys.argv[1])
+work.mkdir()
+source=tmp/'source523'
+bundle=tmp/'archive'
+pin=bundle/'source523_seed.json'
+engine=str(tmp/'Godot_v4.7.2-stable_linux.x86_64')
+version=subprocess.check_output([engine,'--version'],text=True).strip()
+commit=sys.argv[1]
+assert subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()==commit
+def note(*v):
+    print('REVIEW',*v,flush=True)
+def run(*args,**kw):
+    subprocess.run(args,timeout=1800,check=True,**kw)
+def stamp(code):
+    p=root/'export_presets.cfg'
+    text=re.sub(r'^version/code=.*$',f'version/code={code}',p.read_text(),flags=re.M)
+    p.write_text(re.sub(r'^version/name=.*$',f'version/name="523.{code}"',text,flags=re.M))
+    g=root/'project.godot'
+    text=re.sub(r'^config/version=.*\n','',g.read_text(),flags=re.M)
+    g.write_text(text.replace('[application]\n',f'[application]\nconfig/version="523.{code}"\n',1))
+    run('python3','tools/android/update_pack.py','build-info','--version-code',str(code),'--version-name',f'523.{code}','--commit',commit,'--godot-version',version)
+def shell(path):
+    tools=Path(os.environ['ANDROID_HOME'])/'build-tools/36.0.0'
+    cert=subprocess.check_output([tools/'apksigner','verify','--print-certs',path],text=True)
+    digest=re.findall(r'Signer #\d+ certificate SHA-256 digest: ([0-9a-f]{64})',cert)
+    assert len(digest)==1
+    run(tools/'zipalign','-c','-P','16','4',path)
+    dest=work/path.stem
+    dest.mkdir()
+    run('unzip','-q',path,'assets/*','-d',dest)
+    runtime=dest/'shell.pck'
+    run(engine,'--headless','--path',root,'--script','tools/android/pack_shell.gd','--',dest/'assets',runtime)
+    receipt=publish.read_apk_receipt(path,ota.sha256(path),ota.read_pack(runtime))
+    note('signed',path.name,ota.sha256(path),digest,ota.sha256(runtime))
+    return runtime,digest,receipt
+import hashlib
+base='https://github.com/zoog136-hash/-/releases/download/playtest-latest/'
+def fetch(name):
+    dest=tmp/name
+    run('curl','-fsSL','--retry','4','--retry-all-errors','-H','Cache-Control: no-cache',base+name,'-o',dest)
+    return dest
+feed=fetch('update.json')
+info=json.loads(feed.read_bytes())
+assert info['commit']==commit, info['commit']
+name='twilight-update-'+str(int(info['version_code']))+'.pck'
+assert info['file']==name and info['url']==base+name
+update=fetch(name)
+official=ota.official_identity(feed,update)
+note('official',official,info.get('sealed'),info.get('new_apk_line',False),info['url'],info.get('apk_url'))
+pack=ota.read_pack(update,capture=replay.capture)
+assert not info.get('new_apk_line',False) and replay.apk_line(root,update)=='same'
+assert info['apk_url']==base+'TWILIGHT.apk'
+old,signer,pin=shell(fetch('TWILIGHT.apk'))
+assert signer==['a80f981794b8c7fe8c44a0ff52a5d65a8550b703f7046416a13151e17c8f8213']
+assert ota.pack_build(ota.read_pack(old))==ota.pack_build(pack)
+ticket=replay.ticket_from(root)
+assert json.loads(pin)==json.loads(pack.metadata[ota.SEED])==ticket['pin']
+src=json.loads(pin)['source']
+rows=next(iter(ticket['proof']['sources'][src].values()))
+assert len(rows)==445 and REQUIRED<=rows.keys()
+note('startup',len(rows),len(REQUIRED),hashlib.sha256(pack.metadata[ota.PIN]).hexdigest(),hashlib.sha256(pack.metadata[replay.PRODUCER_IMPORT]).hexdigest())
+if info['version_code']==1792:
+    last=fetch('twilight-update-1791.pck')
+    assert ota.sha256(last)=='b3b65f1accfc008f952f25e5f6a52bfff9f7027f3008a050a1319b7634316a4b'
+    oldpack=ota.read_pack(last,capture=replay.capture)
+    assert ota.pack_build(oldpack)['compat_key']==official['compat_key']
+    assert all(oldpack.metadata[k]==pack.metadata[k] for k in [ota.PIN,replay.PRODUCER_IMPORT])
+    note('verified 1791 compatibility',True)
