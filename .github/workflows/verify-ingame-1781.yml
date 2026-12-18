@@ -1,11 +1,11 @@
-name: Isolate pre-ready grant and bounded notice retry away from the product branch
+name: Measure each unmodified inventory notice dwell during three physical card openings
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: private-stage-1787-34
+  group: private-stage-1787-36
   cancel-in-progress: false
 jobs:
   review:
