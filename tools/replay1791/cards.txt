@@ -1,3 +1,55 @@
+const PERF=preload("res://scripts/boot/frame_hitch_log.gd")
+var measured_label: String
+var measured_start: int
+var measured_prior: int
+var measured_frames: Array=[]
+var measured_marks: Dictionary={}
+var measured_before: Dictionary={}
+var entry_details: Dictionary={}
+func begin_input(label: String) -> void:
+	last_split={}
+	PERF.actions={}
+	PERF.sampling=true
+	entry_details={}
+	measured_frames=[]
+	measured_marks={}
+	measured_label=label
+	measured_start=Time.get_ticks_usec()
+	measured_prior=measured_start
+	process_frame.connect(capture_tick)
+
+var last_split: Dictionary={}
+func capture_tick() -> void:
+	var instant:=Time.get_ticks_usec()
+	if instant-measured_prior>45000:
+		var changes: Dictionary={}
+		for key: String in PERF.actions:
+			var elapsed: int=PERF.actions[key][0]-last_split.get(key,0)
+			if elapsed>1000:changes[key]=elapsed
+		print("TAIL ",measured_label," ",measured_frames.size()," ",instant-measured_prior," ",JSON.stringify(changes))
+	for key: String in PERF.actions:last_split[key]=PERF.actions[key][0]
+	measured_frames.append(instant-measured_prior)
+	measured_prior=instant
+
+func mark_input(label: String) -> void:
+	measured_marks[label]=Time.get_ticks_usec()-measured_start
+	if label=="enter":entry_details=PERF.actions.duplicate(true)
+
+func end_input() -> void:
+	mark_input("total")
+	PERF.sampling=false
+	process_frame.disconnect(capture_tick)
+	var tail:=Time.get_ticks_usec()-measured_prior
+	if tail>1000:measured_frames.append(tail)
+	var info: Dictionary={}
+	var final_details: Dictionary=entry_details if not entry_details.is_empty() else PERF.actions
+	for k: String in final_details:
+		var row: Array=final_details[k]
+		var before: Array=measured_before.get(k,[0,0,0])
+		var elapsed: int=int(row[0])-int(before[0])
+		if elapsed>=500 and (k.begins_with("ui.") or k.begins_with("store.") or k.begins_with("card.") or k.begins_with("probe.")):
+			info[k]=[elapsed,int(row[1])-int(before[1])]
+	print("PROBE ",JSON.stringify({"name":measured_label,"marks":measured_marks,"frames":measured_frames,"details":info}))
 var measured_world: Node
 func use_pack(at: Vector2, label: String) -> void:
 	begin_input(label)
