@@ -1,4 +1,4 @@
-name: Actual merchant purchase and weighted card input through reload on 1876 main vs integrated 1877
+name: Physical pack tails and storage against actual new main on the integrated PR head
 on:
   push:
     branches: [validation/1791-cold-main-ab]
