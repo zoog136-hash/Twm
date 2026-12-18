@@ -1,4 +1,4 @@
-name: Separate real cash box 364941 from inventory ticket, first and next via original bag
+name: Four paired runs through map purchase including shelf projection and Store_All atlas read
 on:
   push:
     branches: [validation/1791-cold-main-ab]

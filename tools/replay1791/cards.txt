@@ -13,7 +13,7 @@ func use_pack(at: Vector2, label: String) -> void:
 		var values: Array=[]
 		for card: Dictionary in view.results:
 			values.append([card.get("id"),card.get("name"),card.get("grade"),card.get("new"),card.get("bonus")])
-		print("OUTCOME ",label," ",JSON.stringify(values).sha256_text()," ",CASH.rng.state)
+		print("OUTCOME ",label," ",JSON.stringify(values).sha256_text()," ",measured_world.source_shop.inventory_tickets.random.state)
 func turn_all(at: Vector2) -> void:
 	touch(at,true)
 	await process_frame
