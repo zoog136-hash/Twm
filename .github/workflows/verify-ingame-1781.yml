@@ -1,11 +1,11 @@
-name: Check the original enchanted sword box and craft action on committed head
+name: Reverse cold profile order on final item messages for timing and payout comparison
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: private-stage-1787-25
+  group: private-stage-1787-26
   cancel-in-progress: false
 jobs:
   review:
