@@ -1,4 +1,4 @@
-name: Compare 1791 main, the fixed merchant draft and the listing identity projection
+name: Compare first and next native draws to 1791 through the bag and retry buttons
 on:
   push:
     branches: [validation/1791-cold-main-ab]

@@ -17,9 +17,11 @@ func use_pack(at: Vector2, label: String) -> void:
 func turn_all(at: Vector2) -> void:
 	touch(at,true)
 	await process_frame
+	var prior_count:=preload("res://scripts/ui/source_card_presentation.gd").count_calls
 	var started:=Time.get_ticks_usec()
 	touch(at,false)
 	measured_marks["open"]=Time.get_ticks_usec()-started
+	measured_marks["resolves"]=(preload("res://scripts/ui/source_card_presentation.gd").count_calls-prior_count)*1000
 	await process_frame
 	measured_marks["open_frame"]=Time.get_ticks_usec()-started
 	await frames(5)
