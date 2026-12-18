@@ -3,8 +3,8 @@ from pathlib import Path
 from collections import defaultdict
 here=Path(__file__).parent
 base="8c29037089f49c88b0eb6882759b8a7805379960"
-refs={"A":"8c7d51b3d5d35920036863cd2f1304ff3c9b3ce0","B":"54922bb8aa755c35c32c85a73f2f56057418e3ce"}
-suites={'cards':'ABBA'}
+refs={"B":"54922bb8aa755c35c32c85a73f2f56057418e3ce"}
+
 tmp=Path(os.environ['RUNNER_TEMP'])
 work=Path(tempfile.mkdtemp(dir=tmp))
 engine=tmp/'Godot_v4.7.2-stable_linux.x86_64'
@@ -36,21 +36,9 @@ for tag,sha in refs.items():
         print('PLAY revision',tag,sha,diff)
         assert all(p.endswith('.gd') and p.startswith(('scripts/','tests/')) for p in diff)
         changed.update(diff)
-def apply(tag):
-    for path in sorted(changed | {"scripts/ui/source_card_presentation.gd","scripts/ui/original_ui/source_pack.gd","scripts/ui/original_ui/sprite_scene.gd"}):
-        if path==shop:continue
-        (root/path).write_bytes(git('show',refs[tag]+':'+path))
-    ui='scripts/ui/original_ui/'
-    patch(ui+'source_pack.gd','var decoded: Dictionary=PIXELS.decode(page,frame,cocos_pixels and premultiplied)','var pma_at:=Time.get_ticks_usec()\n\t\t\tvar decoded: Dictionary=PIXELS.decode(page,frame,cocos_pixels and premultiplied)\n\t\t\tFRAME_HITCH.detail("probe.atlas_decode",pma_at)')
-    patch(ui+'source_pack.gd','original=cocos_premultiply(original)','var pma_at:=Time.get_ticks_usec()\n\t\t\t\toriginal=cocos_premultiply(original)\n\t\t\t\tFRAME_HITCH.detail("probe.plain_pma",pma_at)')
-    patch(ui+'source_pack.gd','FRAME_HITCH.detail("ui.page_verified_decode",started)','FRAME_HITCH.detail("ui.page_verified_decode",started)\n\tFRAME_HITCH.detail("probe.page."+member.get_file(),started)')
-    patch(ui+'sprite_scene.gd','var result: Dictionary=nested.configure(source_pack,member,inspection_only,project_binding.get("bindings",{}))','var child_at:=Time.get_ticks_usec()\n\tvar result: Dictionary=nested.configure(source_pack,member,inspection_only,project_binding.get("bindings",{}))\n\tFRAME_HITCH.detail("probe.config."+member.get_file(),child_at)')
-    skill=ui+'source_main_skill_card_window.gd'
-    patch(skill,'static func spell_icon(spell_class_id: int) -> Dictionary:','static var spell_reads: int=0\nstatic func spell_icon(spell_class_id: int) -> Dictionary:\n\tspell_reads+=1')
-    patch(skill,'host.set_meta("skill_reel_icons",bound)','print("REEL_SLOTS ",spells," ",bound)\n\thost.set_meta("skill_reel_icons",bound)')
-    patch('scripts/ui/source_card_presentation.gd','static func detail(record: Dictionary, acquired: bool, detail_view: bool = true) -> Dictionary:', '''static var count_calls:=0
-static func detail(record: Dictionary, acquired: bool, detail_view: bool = true) -> Dictionary:
-\tcount_calls+=1''')
+for path in changed:
+    (root/path).parent.mkdir(exist_ok=True,parents=True)
+    (root/path).write_bytes(git('show',refs['B']+':'+path))
 def patch(path,old,new,all_matches=False):
     p=root/path
     s=p.read_text()
@@ -65,86 +53,37 @@ def include(test):
     shutil.copyfile(test,p)
     for rel in re.findall(r'res://(tests/[A-Za-z_0-9/]+\.gd)',p.read_text()):
         if Path(rel).is_file():include(rel)
-for test in [shop,cards]:
-    include(test)
-    (root/test).write_text(Path(test).read_text()+'\n'+(here/'common.txt').read_text()+'\n')
-log='scripts/boot/frame_hitch_log.gd'
-patch(log,'static var _details: Dictionary = {}','static var _details: Dictionary = {}\nstatic var actions: Dictionary={}\nstatic var sampling: bool=false')
-patch(log,'if not _details.has(operation):', '''if sampling:
-\t\tif not actions.has(operation):actions[operation]=[0,0]
-\t\tactions[operation][0]+=elapsed
-\t\tactions[operation][1]+=1
-\tif not _details.has(operation):''')
-
-patch(shop,'var initial: int=runtime.merchant_inventory_reads','assert(not synthetic)\n\tvar initial: int=runtime.merchant_inventory_reads\n\tbegin_input("shop")')
-patch(shop,'for i: int in 5:await process_frame','mark_input("enter")\n\tfor i: int in 5:await process_frame\n\tmark_input("ready")')
-patch(shop,'await _tap(paypoint)\n\tawait _tap(paypoint)','mark_input("prepay")\n\tawait _tap(paypoint)\n\tmark_input("paid")\n\tawait _tap(paypoint)\n\tend_input()\n\tprint("OUTCOME shelf ",JSON.stringify(offers,"",true,true).sha256_text()," ",offers.size())')
-patch(cards,'await frames(20)\n\tworld.hud.card_fusion_requested','await frames(20)\n\tseed(1791)\n\tworld.source_shop.inventory_tickets.random.seed=1791\n\tmeasured_world=world\n\tworld.hud.card_fusion_requested')
-patch(cards,'else:await tap(point)','else:await use_pack(point,category+"-1")')
-patch(cards,'await tap(again)\n\t\t\tawait tap(again)','await use_pack(again,category+"-2")\n\t\t\tawait tap(again)')
-patch(cards,'await tap(again)\n\t\tawait frames(12)','await use_pack(again,category+"-3")\n\t\tawait frames(12)')
-patch(cards,'await settled(window)','await visible_faces(window)',True)
-patch(cards,'await tap(open_point)\n\tif "--quick"','await turn_all(open_point)\n\tif "--quick"')
-patch(cards,'await tap(window_point(window,"Nd_ButtonSet/Btn_Open"))','await turn_all(window_point(window,"Nd_ButtonSet/Btn_Open"))',True)
-patch(cards,'print("BAG_LAST "', 'print("OUTCOME last ",category," ",world.source_shop.inventory_tickets.random.state," ",int(world.inventory.get("다이아",0))-diamond)\n\t\tprint("BAG_LAST "')
-(root/cards).write_text((root/cards).read_text()+(here/'cards.txt').read_text())
 def stats(values):
     v=sorted(values)
     return [len(v),round(statistics.mean(v)/1000,2),round(statistics.median(v)/1000,2),round(v[math.ceil(len(v)*.95)-1]/1000,2),round(max(v)/1000,2),sum(x>16000 for x in v),sum(x>50000 for x in v)]
-def run(suite,n,tag):
-    apply(tag)
-    name=suite+str(n)+tag
-    print('PLAY start',name,flush=True)
-    path=shop if suite=='shop' else cards
-    args=['--combined-cart'] if suite=='shop' else ['--retry-pack','--native-retry','--quick']
-    options=['--script','res://'+path,'--','--source523-pack='+str(pack),'--pack='+str(pack/'ui')]
-    lines=launch(name,options+args)
-    marker='MERCHANT_CART_WEIGHT_RESULT ' if suite=='shop' else 'GACHA_SHORTCUT_RESULT '
-    ok=False
-    outcomes=[]
-    obs=[]
+patch("scripts/maps/idle_drop_read.gd","var done := Drops.warm_item_step(item_id, budget_usec)","Drops.sample_times={}\n\t\tvar done := Drops.warm_item_step(item_id, budget_usec)\n\t\tvar spent:=Time.get_ticks_usec()-started\n\t\tprint(\"STEP \",JSON.stringify([spent,item_id,int(job.identity.source_npc_id),done,Drops.sample_times]))")
+patch("scripts/loot/patch523_monster_drops.gd","static func warm_item_step(item_id: int, budget_usec: int) -> bool:","static var sample_times: Dictionary={}\nstatic func warm_item_step(item_id: int, budget_usec: int) -> bool:\n\tvar probe:=Time.get_ticks_usec()")
+patch("scripts/loot/patch523_monster_drops.gd","if ids.is_empty():\n\t\t\twarm_item(item_id)","sample_times[\"discovery\"]=Time.get_ticks_usec()-probe\n\t\tif ids.is_empty():\n\t\t\twarm_item(item_id)")
+patch("scripts/loot/patch523_monster_drops.gd","var entry: Array = _current_item_entry(item_id)\n\t# The entry's","var mark:=Time.get_ticks_usec()\n\tvar entry: Array = _current_item_entry(item_id)\n\tsample_times[\"entry\"]=Time.get_ticks_usec()-mark\n\tmark=Time.get_ticks_usec()\n\t# The entry's")
+patch("scripts/loot/patch523_monster_drops.gd","entry[2][\"admission\"] = _current_host_condition_admission(entry[0])","entry[2][\"admission\"] = _current_host_condition_admission(entry[0])\n\t\tsample_times[\"admit\"]=Time.get_ticks_usec()-mark")
+patch("scripts/loot/patch523_monster_drops.gd","var detail: Variant = reader.call(\"describe\",item_id,false)","var tick:=Time.get_ticks_usec()\n\tvar detail: Variant = reader.call(\"describe\",item_id,false)\n\tsample_times[\"describe\"]=Time.get_ticks_usec()-tick\n\tsample_times[\"units\"]=[]\n\tif detail is Dictionary:\n\t\tfor ref: Dictionary in detail.get(\"typed_references\",[]):sample_times.units.append(ref.get(\"unit\",\"\"))")
+patch("tests/drop_idle_prewarm_main_test.gd","var reference: Dictionary = {}","print(\"PHASE reference\")\n\tvar reference: Dictionary = {}")
+patch("tests/drop_idle_prewarm_main_test.gd","var builds_before: int = DROPS.membership_builds","print(\"PHASE forced\")\n\tvar builds_before: int = DROPS.membership_builds")
+patch("tests/benchmark_first_kill_drops.gd","var idle_hitch: Dictionary = {}","print(\"PHASE field\")\n\tvar idle_hitch: Dictionary = {}")
+cases=[('crossroads','tests/drop_idle_prewarm_main_test.gd',[]),('aden','tests/benchmark_first_kill_drops.gd',['--mode=direct','--land=4','--x=33267','--y=32414','--kinds=3','--idle=240','--phone=1']),('tower','tests/benchmark_first_kill_drops.gd',['--land=22792','--kinds=3','--idle=240','--phone=1'])]
+failures=[]
+for name,path,args in cases:
+    include(path)
+    print('PLAY start',name)
+    try:
+        lines=launch(name,['--script','res://'+path,'--','--source523-pack='+str(pack),'--pack='+str(pack/'ui')]+args)
+    except Exception as e:
+        failures.append(name)
+        continue
+    bucket='enter'
+    obs=defaultdict(list)
     for line in lines:
-        if line.startswith(marker):
-            print('PLAY result',name,line[:420])
-            ok='skip_reason' not in line
-        if line.startswith(('OUTCOME ','SHOP_LIST_BENCH ')):
-            outcomes.append(line)
-            if suite=='shop':print('PLAY',name,line)
-        if line.startswith('PROBE '):
-            row=json.loads(line[6:])
-            obs.append(row)
-            print('PLAY probe',name,row['name'],json.dumps(row['marks']),stats(row['frames']))
-            if n<4:print('PLAY detail',name,row['name'],json.dumps(row['details']))
-    slots=[s for s in lines if s.startswith('REEL_SLOTS ')]
-    print('PLAY slots',name,len(slots),hashlib.sha256(str(slots).encode()).hexdigest(),sorted(set(s.split()[-1] for s in slots)))
-    assert slots
-    sig=hashlib.sha256(str(outcomes).encode()).hexdigest()
-    print('PLAY outcome',name,len(outcomes),sig,flush=True)
-    assert ok and len(obs)==(1 if suite=='shop' else 12)
-    return (sig,str(slots)),obs
-def report(suite,data):
-    buckets=defaultdict(list)
-    for tag,rows in data:
-        for row in rows:
-            group='shop' if suite=='shop' else ('first' if row['name'].endswith('-1') else 'next')
-            for bucket in [group,'all']+(['skill'] if '스킬' in row['name'] else []) if suite!='shop' else [group]:
-                for k,v in row['marks'].items():buckets[bucket,k,tag].append(v)
-                for k,v in row['details'].items():
-                    if k.startswith(('card.ticket_reveal','ui.window_','store.','probe.','ui.page_','ui.scene_')):buckets[bucket,k,tag].append(v[0])
-                buckets[bucket,'frames',tag].extend(row['frames'])
-    for k,v in sorted(buckets.items()):print('PLAY stats',*k,stats(v))
-for suite,order in suites.items():
-    sigs=set()
-    data=[]
-    for n,tag in enumerate(order):
-        sig,obs=run(suite,n,tag)
-        sigs.add(sig)
-        data.append((tag,obs))
-    report(suite,data)
-    print('PLAY equivalent',suite,len(sigs)==1)
-    assert len(sigs)==1
-
-apply('B')
-(root/cards).write_text(Path(cards).read_text())
-for line in launch('refused',['--script','res://'+cards,'--','--source523-pack='+str(pack),'--pack='+str(pack/'ui'),'--retry-pack','--native-retry','--detail','--block-retry']):
-    if line.startswith('GACHA_SHORTCUT_RESULT '): print('PLAY refused',line[:420])
+        if line.startswith('STEP '):obs[bucket].append(json.loads(line[5:]))
+        if line.startswith('PHASE '):bucket=line[6:]
+        if line.startswith(('DROP_IDLE_PREWARM_RESULT','FIRST_KILL')):print('PLAY case',name,line[:590])
+    for label,rows in obs.items():
+        print('PLAY stage',name,label,stats([x[0] for x in rows]))
+        print('PLAY sum us',name,label,{k:sum(r[-1].get(k,0) for r in rows) for k in ['entry','discovery','describe','admit']})
+        for x in sorted(rows,key=lambda x:-x[0])[:9]:print('PLAY slow',name,label,x)
+print('PLAY failed',failures)
+assert not failures
