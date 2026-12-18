@@ -1,11 +1,11 @@
-name: Check HUD chat and original notice after inventory and reel touches
+name: Measure first and repeated physical additions in clean Main profiles
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: private-stage-1787-22
+  group: private-stage-1787-23
   cancel-in-progress: false
 jobs:
   review:

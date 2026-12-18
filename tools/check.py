@@ -43,26 +43,12 @@ def test(tag,case,marker,args=None,alias=None):
 
 
 
-pinned['trial']='3a8b3d69f26a2e33091371a7f7d6252a7b7caf0d'
-stage('trial')
-root=stages['trial']
-import zipfile,collections
-desc=json.loads((pack/'source523_pack.json').read_bytes())
-with zipfile.ZipFile(pack/desc["tables"]["path"]) as z:
-    read=lambda n:json.loads(z.read("content/"+n+".json"))['rows']
-    items={r['ID']:r for r in read("ItemClass")}
-    entities=collections.defaultdict(list)
-    for r in read("LuckyBagEntityView"):entities[r["LuckyBagClassID"]].append(r)
-    typ=next(r['ID'] for r in read("BonusType") if r['Name']=="LuckyBagClassID")
-    bonus={r["ID"]:r['Value'] for r in read("Bonus") if r.get("BonusTypeID")==typ}
-    candidates=[]
-    for r in read("ItemBonus"):
-        k=r.get("ItemClassID")
-        v=entities.get(bonus.get(r["BonusID"]),[])
-        if k not in items or items[k].get("TestItem",True) or items[k].get('MaxStackAmount',0)<3 or len(v)!=1:continue
-        reward=v[0]['ItemClassID']
-        if items.get(reward,{}).get("GradeID") not in (4,5,32,52) or v[0].get("Probability")!=10000000:continue
-        candidates.append([k,reward])
-    print("PLAY inputs",len(candidates),candidates[:6])
-(root/'tests/box_system_trial.gd').write_text("extends \"res://tests/bag_box_quantity_main_test.gd\"\nfunc installed() -> void:\n\tworld.field_population.set_process(false)\n\tworld.player.set_physics_process(false)\n\tworld._clear_monsters()\n\tworld.level=90\n\tDROP.rotate_ended_dates=true\n\tfor pair: Array in INPUTS:\n\t\tvar id:=int(pair[0])\n\t\tvar reward:=int(pair[1])\n\t\tvar rec:Dictionary=world.source_item_definition(id).get(\"native_record\",{})\n\t\tif rec.is_empty(): continue\n\t\tvar spec: Dictionary=BATCH.NATIVE_FIELDS.field_view(rec,\"source_use_spec\",{})\n\t\tif spec.get(\"kind\")!=\"guaranteed_bag\" or not spec.get(\"blocked_reasons\",[]).is_empty() or BATCH._special(spec): continue\n\t\tif world.source_item_definition(reward).get(\"native_record\",{}).is_empty():continue\n\t\tif not INV.commit(world,[{\"item_class_id\":id,\"amount\":3,\"bless_raw\":1,\"enchant\":0}],{\"kind\":\"twilight_debug_catalog\",\"initial_level_origin\":\"twilight_debug_default_zero\"}):continue\n\t\tprint(\"PLAY_CHOSEN \",id,\" \",reward)\n\t\tif not await open_bag_button():return\n\t\tfor frame in 5:await process_frame\n\t\tvar n: int=world.hud.system_loot.size()\n\t\tfor button: String in [\"Btn_Cancel\",\"Btn_Select\"]:\n\t\t\tawait _bag_action(id)\n\t\t\tvar popup: RefCounted=_controller().drop_confirm_popup()\n\t\t\tif not ck(popup!=null and popup.is_open(),\"real keypad\"):return\n\t\t\tawait key(popup,\"Btn_No_2\")\n\t\t\tawait key(popup,button)\n\t\t\tfor frame in 5:await process_frame\n\t\t\tprint(\"PLAY_AWARD \",button,\" \",_amount(id),\" \",_amount(reward),\" \",world.hud.system_loot,\" \",world.hud.message_label.text.left(82))\n\t\t\tif button==\"Btn_Cancel\":ck(_amount(id)==3 and _amount(reward)==0 and n==world.hud.system_loot.size(),\"cancel unchanged\")\n\t\tif not ck(_amount(id)==1 and _amount(reward)>0 and n+1==world.hud.system_loot.size(),\"committed once\"):return\n\t\tvar loot:Dictionary=world.hud.system_loot.back()\n\t\tck(loot.id==reward and loot.amount==_amount(reward),\"correct amount\")\n\t\treload_inventory()\n\t\tfor frame in 5:await process_frame\n\t\tck(_amount(id)==1 and _amount(reward)==loot.amount and world.hud.system_loot.is_empty(),\"reload\")\n\t\tcompleted_choices=true\n\t\tcompleted_normal=true\n\t\treturn\n".replace("INPUTS",json.dumps(candidates[:90])))
-assert test('trial','box_system_trial','BAG_BOX_QUANTITY_RESULT',['--require-box-ui'],'box')
+pinned['before']='45634a7639d3c73abcea4bb9a49dc2b0d307f8a8'
+pinned['after']='3a8b3d69f26a2e33091371a7f7d6252a7b7caf0d'
+ok=[]
+for tag in ['before','after']:
+    stage(tag)
+    root=stages[tag]
+    (root/'tests/award_timing.gd').write_text("extends \"res://tests/item_stacking523_test.gd\"\n\nfunc frames(n: int=4) -> void:\n\tfor i in n: await process_frame\n\nfunc supply(w: Node,id:int,qty:int=1) -> bool:\n\treturn INVENTORY.commit(w,[{\"item_class_id\":id,\"amount\":qty,\"bless_raw\":1,\"enchant\":0}],{\"kind\":\"twilight_debug_catalog\",\"initial_level_origin\":\"twilight_debug_default_zero\"})\n\nfunc run()->void:\n\tif not check(not FileAccess.file_exists(\"user://twilight_v20_save.json\"),\"isolated profile\"):\n\t\tquit(1)\n\t\treturn\n\troot.size=Vector2i(2048,919)\n\tvar w: Node=load(\"res://Main.tscn\").instantiate()\n\troot.add_child(w)\n\tcurrent_scene=w\n\tw.set_process(false)\n\tw.save_timer=-100000\n\tcheck(QA.enter_game(w),\"entry\")\n\tw.field_population.set_process(false)\n\tw.player.set_physics_process(false)\n\tw._clear_monsters()\n\tw._clear_drops()\n\tawait frames(60)\n\tfor i in 22:\n\t\tvar start_us: int = Time.get_ticks_usec()\n\t\tvar ok := supply(w,274 if i%2==0 else 262)\n\t\tvar elapsed := Time.get_ticks_usec()-start_us\n\t\tawait process_frame\n\t\tvar first := Time.get_ticks_usec()-start_us\n\t\tawait process_frame\n\t\tvar second := Time.get_ticks_usec()-start_us-first\n\t\tprint(\"PLAY_COST \",i,\" \",ok,\" \",elapsed,\" \",first,\" \",second)\n\t\tcheck(ok,\"committed\")\n\t\tawait frames(3)\n\tcheck(slots(w,274)==[11] and slots(w,262)==[11],\"identical carried amounts\")\n\tw.queue_free()\n\tawait frames()\n\tprint(\"PLAY_SYSTEM_RESULT \",JSON.stringify({\"checks\":checks,\"failures\":failures}))\n\tquit(0 if failures.is_empty() else 1)\n")
+    ok.append(test(tag,'award_timing','PLAY_SYSTEM_RESULT',[],'cost-'+tag))
+assert all(ok)
