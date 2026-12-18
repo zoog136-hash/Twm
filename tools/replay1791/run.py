@@ -3,7 +3,7 @@ from pathlib import Path
 from collections import defaultdict
 here=Path(__file__).parent
 base="8c29037089f49c88b0eb6882759b8a7805379960"
-refs={"A":base,"S":"bf19060c5dab4bae7cb130482371f2b80b47ab14","C":"e32752132027bf06b47a3f62367174468589bd19"}
+refs={"A":base,"B":"1c6b659b89f520c7416f0e8d222efd405eb32a80","S":"bf19060c5dab4bae7cb130482371f2b80b47ab14","C":"e32752132027bf06b47a3f62367174468589bd19"}
 suites={'shop':'ASSA','cards':'ACCA'}
 tmp=Path(os.environ['RUNNER_TEMP'])
 work=Path(tempfile.mkdtemp(dir=tmp))

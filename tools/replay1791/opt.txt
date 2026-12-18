@@ -1,0 +1,35 @@
+extends RefCounted
+## Pixel conversion for owner-supplied RGBA8 images, separate from source-pack
+## metadata production so unchanged UI metadata bakes keep their producer key.
+## Used by both source-pack atlas frames and owner-provided RGBA8 images.
+
+static func convert(original: Image, reuse_opaque: bool = false) -> Image:
+	var pixels: PackedByteArray=original.get_data()
+	if original.detect_alpha() == Image.ALPHA_NONE and _fully_opaque(original, pixels):
+		if reuse_opaque: return original
+		return Image.create_from_data(original.get_width(),original.get_height(),false,Image.FORMAT_RGBA8,pixels)
+	# RGBA8 on the little-endian PC and Android targets is one signed
+	# 32-bit word per pixel. Work on a detached array and batch the byte
+	# conversion, keeping Cocos' (channel * (alpha + 1)) >> 8 rounding.
+	var words: PackedInt32Array=pixels.to_int32_array()
+	for i: int in words.size():
+		var rgba: int=words[i]
+		# Opaque pixels are -16777216..-1. Transparent black is zero.
+		if rgba>=-0x01000000 and rgba<=0:continue
+		var scale: int=((rgba>>24)&255)+1
+		var rb: int=(((rgba&0x00ff00ff)*scale)>>8)&0x00ff00ff
+		var green: int=(((rgba&0xff00)*scale)>>8)&0xff00
+		words[i]=(rgba&~0x00ffffff)|rb|green
+	return Image.create_from_data(original.get_width(),original.get_height(),false,Image.FORMAT_RGBA8,words.to_byte_array())
+
+## Godot treats alpha 254 as opaque. Only 254 and 255 are possible after
+## ALPHA_NONE on RGBA8. Search for 254 in the alpha lane; RGB can also
+## contain 254, so bound the number of script calls on bright images.
+static func _fully_opaque(original: Image, pixels: PackedByteArray) -> bool:
+	var start: int = 0
+	for _candidate: int in 64:
+		var at: int = pixels.find(254, start)
+		if at < 0: return true
+		if at % 4 == 3: return false
+		start = at + 1
+	return original.detect_used_channels() not in [Image.USED_CHANNELS_LA, Image.USED_CHANNELS_RGBA]
