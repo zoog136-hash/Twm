@@ -1,11 +1,11 @@
-name: Measure first and repeated physical additions in clean Main profiles
+name: Replay original quickslot, reel, floor and color joins on item-variant head
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: private-stage-1787-23
+  group: private-stage-1787-24
   cancel-in-progress: false
 jobs:
   review:

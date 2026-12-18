@@ -43,12 +43,10 @@ def test(tag,case,marker,args=None,alias=None):
 
 
 
-pinned['before']='45634a7639d3c73abcea4bb9a49dc2b0d307f8a8'
-pinned['after']='3a8b3d69f26a2e33091371a7f7d6252a7b7caf0d'
-ok=[]
-for tag in ['before','after']:
-    stage(tag)
-    root=stages[tag]
-    (root/'tests/award_timing.gd').write_text("extends \"res://tests/item_stacking523_test.gd\"\n\nfunc frames(n: int=4) -> void:\n\tfor i in n: await process_frame\n\nfunc supply(w: Node,id:int,qty:int=1) -> bool:\n\treturn INVENTORY.commit(w,[{\"item_class_id\":id,\"amount\":qty,\"bless_raw\":1,\"enchant\":0}],{\"kind\":\"twilight_debug_catalog\",\"initial_level_origin\":\"twilight_debug_default_zero\"})\n\nfunc run()->void:\n\tif not check(not FileAccess.file_exists(\"user://twilight_v20_save.json\"),\"isolated profile\"):\n\t\tquit(1)\n\t\treturn\n\troot.size=Vector2i(2048,919)\n\tvar w: Node=load(\"res://Main.tscn\").instantiate()\n\troot.add_child(w)\n\tcurrent_scene=w\n\tw.set_process(false)\n\tw.save_timer=-100000\n\tcheck(QA.enter_game(w),\"entry\")\n\tw.field_population.set_process(false)\n\tw.player.set_physics_process(false)\n\tw._clear_monsters()\n\tw._clear_drops()\n\tawait frames(60)\n\tfor i in 22:\n\t\tvar start_us: int = Time.get_ticks_usec()\n\t\tvar ok := supply(w,274 if i%2==0 else 262)\n\t\tvar elapsed := Time.get_ticks_usec()-start_us\n\t\tawait process_frame\n\t\tvar first := Time.get_ticks_usec()-start_us\n\t\tawait process_frame\n\t\tvar second := Time.get_ticks_usec()-start_us-first\n\t\tprint(\"PLAY_COST \",i,\" \",ok,\" \",elapsed,\" \",first,\" \",second)\n\t\tcheck(ok,\"committed\")\n\t\tawait frames(3)\n\tcheck(slots(w,274)==[11] and slots(w,262)==[11],\"identical carried amounts\")\n\tw.queue_free()\n\tawait frames()\n\tprint(\"PLAY_SYSTEM_RESULT \",JSON.stringify({\"checks\":checks,\"failures\":failures}))\n\tquit(0 if failures.is_empty() else 1)\n")
-    ok.append(test(tag,'award_timing','PLAY_SYSTEM_RESULT',[],'cost-'+tag))
-assert all(ok)
+pinned['trial']='12f094106d6cc85b58e875a88e55fe8a52f992ca'
+stage('trial')
+root=stages['trial']
+
+tests=[test('trial','system_loot_card_reveal_main_test','GACHA_SHORTCUT_RESULT',['--native-retry','--only=변신'],'reel')]
+tests.extend([test('trial','system_loot_chat_main_test','PLAY_SYSTEM_RESULT',options,label) for options,label in [([], 'chat'),(['--floor'],'floor')]])
+assert all(tests)
