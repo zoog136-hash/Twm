@@ -7,6 +7,7 @@ var measured_marks: Dictionary={}
 var measured_before: Dictionary={}
 var entry_details: Dictionary={}
 func begin_input(label: String) -> void:
+	last_split={}
 	PERF.actions={}
 	PERF.sampling=true
 	entry_details={}
@@ -17,8 +18,16 @@ func begin_input(label: String) -> void:
 	measured_prior=measured_start
 	process_frame.connect(capture_tick)
 
+var last_split: Dictionary={}
 func capture_tick() -> void:
 	var instant:=Time.get_ticks_usec()
+	if instant-measured_prior>45000:
+		var changes: Dictionary={}
+		for key: String in PERF.actions:
+			var elapsed: int=PERF.actions[key][0]-last_split.get(key,0)
+			if elapsed>1000:changes[key]=elapsed
+		print("TAIL ",measured_label," ",measured_frames.size()," ",instant-measured_prior," ",JSON.stringify(changes))
+	for key: String in PERF.actions:last_split[key]=PERF.actions[key][0]
 	measured_frames.append(instant-measured_prior)
 	measured_prior=instant
 

@@ -1,4 +1,4 @@
-name: Profile original Aden idle drop work through the first live kills
+name: Attribute slow frames from skill pack tap to settled results including the second and third draws
 on:
   push:
     branches: [validation/1791-cold-main-ab]
