@@ -1,11 +1,11 @@
-name: Trace the first field hunt from the installed AUTO pad with new and restored characters
+name: Check the twenty remaining enclosed sites against fire occupancy and original declarations
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: private-stage-1787-45
+  group: private-stage-1787-46
   cancel-in-progress: false
 jobs:
   review:
