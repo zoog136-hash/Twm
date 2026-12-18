@@ -3,7 +3,7 @@ from pathlib import Path
 from collections import defaultdict
 here=Path(__file__).parent
 base="989d2c24b3e6446cd35068492f03878f7e1acaf2"
-refs={'B':'b135a193e646acc8663d5493c51adc3ab86abae6'}
+refs={'B':'ce37cf8fa3140b00756d91531890381a6f8f40c8'}
 
 tmp=Path(os.environ['RUNNER_TEMP'])
 work=Path(tempfile.mkdtemp(dir=tmp))
@@ -44,6 +44,10 @@ def set_candidate(tag):
     for path in changed:
         if path.startswith("scripts/"):
             (root/path).write_bytes(git("show",(base if tag=="A" else refs["B"])+":"+path))
+    instrument_drops()
+    if tag=='A':patch(gp,'static var _pending: Dictionary = {}','static var _pending: Dictionary = {}\nstatic var _finishing: Dictionary = {}')
+    else:
+        patch(gp,'var canonical := _keep(job.builder)','var canonical := _keep(job.builder)\n\tprint("HANDOFF ",Engine.get_process_frames()," ",job.id," ",answers[0].missing.size()," ",answers[0].exclusions.size())')
     patch("scripts/ai_users/ai_user_source_body.gd","var configured: bool = preview.configure","var body_begin:=Time.get_ticks_usec()\n\tvar configured: bool = preview.configure")
     patch("scripts/ai_users/ai_user_source_body.gd","input_wait = []","print(\"BODY \",JSON.stringify([Engine.get_process_frames(),Time.get_ticks_usec()-body_begin,configured,preview.source_selection_status.get(\"sprite_id\",-1),preview.source_selection_status.get(\"role_actions\",{})]))\n\tinput_wait = []")
 def patch(path,old,new,all_matches=False):
@@ -71,6 +75,7 @@ def play(name,extra):
     lines=launch(name,['--script','res://'+action,'--','--source523-pack='+str(pack),'--pack='+str(pack/'ui'),'--mode=direct','--phone=1','--land=4','--x=33267','--y=32414']+extra)
     v={'trace':defaultdict(list),'graphs':[]}
     for line in lines:
+        if line.startswith('HANDOFF '):print('PLAY handoff',name,line[8:])
         if line.startswith('BODY '):
             body=json.loads(line[5:])
             assert body[2] and body[3]>0
@@ -113,7 +118,8 @@ dp="scripts/loot/patch523_monster_drops.gd"
 gp="scripts/resources/current523_gacha_craft_data.gd"
 ip="scripts/maps/idle_drop_read.gd"
 hp="scripts/boot/frame_hitch_log.gd"
-patch(dp,'static var _warm_graph_ids: Dictionary = {}','''static var _warm_graph_ids: Dictionary = {}
+def instrument_drops():
+    patch(dp,'static var _warm_graph_ids: Dictionary = {}','''static var _warm_graph_ids: Dictionary = {}
 static var probing:=false
 static var marks: Array=[]
 static var reading:=0
@@ -123,11 +129,11 @@ static var initial_resume: Dictionary={}
 static func mark(label: String,npc: int,item_id: int,cost: int) -> void:
 	if probing and marks.size()<320:marks.append([Engine.get_process_frames(),label,npc,item_id,cost])
 ''')
-patch(dp,'var entry: Array = _current_item_entry(int(raw.ItemClassID))','''reading=npc_id
+    patch(dp,'var entry: Array = _current_item_entry(int(raw.ItemClassID))','''reading=npc_id
 			var read_us:=Time.get_ticks_usec()
 			var entry: Array = _current_item_entry(int(raw.ItemClassID))
 			if probing and Time.get_ticks_usec()-read_us>400:mark("doc",npc_id,int(raw.ItemClassID),Time.get_ticks_usec()-read_us)''')
-patch(dp,'var detail: Variant = reader.call("describe",item_id,false)','''var read_start:=Time.get_ticks_usec()
+    patch(dp,'var detail: Variant = reader.call("describe",item_id,false)','''var read_start:=Time.get_ticks_usec()
 	var detail: Variant = reader.call("describe",item_id,false)
 	if probing and Time.get_ticks_usec()-read_start>300:mark("original",reading,item_id,Time.get_ticks_usec()-read_start)''')
 patch(ip,'var done := Drops.warm_item_step(item_id, budget_usec)','''var npc:=int(job.identity.source_npc_id)
@@ -136,7 +142,7 @@ patch(ip,'var done := Drops.warm_item_step(item_id, budget_usec)','''var npc:=in
 		if Drops._warm_graph_ids.has(item_id):
 			var graph: int=int(Drops._warm_graph_ids[item_id][0])
 			if Drops.GACHA_GRAPHS.cached_graph(graph)!=null:phase="evidence"
-			elif Drops.GACHA_GRAPHS._pending.has("freeze"):phase="freeze"
+			elif Drops.GACHA_GRAPHS._pending.has("freeze") or not Drops.GACHA_GRAPHS._finishing.is_empty():phase="freeze"
 			else:phase="build"
 		var key: String=str(npc)+"-"+str(item_id)+"-"+phase
 		var first: bool=not Drops.initial_resume.has(key)
@@ -161,7 +167,7 @@ patch('scripts/ai_users/ai_user_service.gd','\tstate.ensure_roster(int(STATE.rul
 patch(action,'\troot.size = Vector2i(1280, 720)','\tseed(1794)\n\troot.size = Vector2i(1280, 720)')
 patch(action,'\tDROPS.probing=true','\tworld.rng.seed=1794\n\tDROPS.probing=true')
 trial=os.environ['TRIAL']
-schedule=[{'freeze':('freeze',359,300,'ABBA'),'build':('build',359,300,'BAAB'),'reverse':('freeze',359,300,'BAAB')}[trial]]
+schedule=[{'freeze':('freeze',359,300,'ABBA'),'build':('build',359,300,'BAAB'),'fixed':('fixed',359,120,'BAAB')}[trial]]
 
 cases={}
 for phase,npc,wait,order in schedule:

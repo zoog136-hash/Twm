@@ -70,7 +70,7 @@ func run() -> void:
 		world.hp = world.max_hp
 		await process_frame
 		idle_frames.append(Time.get_ticks_usec()-last)
-		if arg("trigger","freeze")=="freeze" and DROPS.GACHA_GRAPHS._pending.has("freeze"):break
+		if arg("trigger","freeze")=="freeze" and (DROPS.GACHA_GRAPHS._pending.has("freeze") or not DROPS.GACHA_GRAPHS._finishing.is_empty()):break
 		if arg("trigger","freeze")=="build" and not DROPS.GACHA_GRAPHS._pending.is_empty():break
 		last=Time.get_ticks_usec()
 	idle_hitch = window(["drop.", "spawn.", "pop."])
@@ -107,7 +107,7 @@ func run() -> void:
 		var start_rng: int=hit_fixture.state
 		if hit_fixture.randf()<0.005:
 			world.set_meta("test_roll",start_rng)
-			print("ACTION fixture ",JSON.stringify([n,idle_frames.size(),DROPS.GACHA_GRAPHS._pending.has("freeze")]))
+			print("ACTION fixture ",JSON.stringify([n,idle_frames.size(),(DROPS.GACHA_GRAPHS._pending.has("freeze") or not DROPS.GACHA_GRAPHS._finishing.is_empty())]))
 			break
 	world.rng.seed=int(arg("seed","1791"))
 	world._hunt_diamond_rng.seed=1791

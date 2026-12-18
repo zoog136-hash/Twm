@@ -1,4 +1,4 @@
-name: Control encounter seed and compare identical neighboring class roles through the first saved pickup
+name: Test one completed book handoff against untouched 1794 with isolated HUD and pause-save
 on:
   push:
     branches: [validation/1791-cold-main-ab]
@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        trial: [freeze, build, reverse]
+        trial: [freeze, fixed, build]
     name: first-kill-${{ matrix.trial }}
     timeout-minutes: 90
     permissions:
