@@ -1,4 +1,4 @@
-name: Isolate portraits and short timeline keys in matched initial and subsequent physical pack inputs
+name: Separate actual Store_All byte reads, verification, PNG decode, pixel extraction and texture creation
 on:
   push:
     branches: [validation/1791-cold-main-ab]
