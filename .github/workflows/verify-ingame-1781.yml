@@ -1,11 +1,11 @@
-name: Test ordinary HUD to Chat Settings and actual committed awards
+name: Verify floor touch and category colours with real award events
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: private-ui-1787-17
+  group: private-stage-1787-18
   cancel-in-progress: false
 jobs:
   review:
@@ -45,13 +45,20 @@ jobs:
             done
             return 1
           }
-          fetch_part 866739898 e9bb9c743765f58898da6ee968865b0509b61ae07f1918e2edc9239574279347 1
-          fetch_part 866739892 2cf529c7b0bad8529a17ab3b49368707558f8fbfccbfd5206aa5355cb0d13083 2
-          fetch_part 866739900 bfdd46b56adc153706099719200f2adb10315ba12c668501c3ed1af38ec8826d 3
-          fetch_part 866739896 4043d1d363356e5d6112ba9ea400a7d1a277dfcf1aa87b7556cac72d74c072f8 4
-          fetch_part 866739903 e310914c9aba284b5250dcb9b9bdd1c70510c972ca13c5cfc4bc39956b5ae2a6 5
-          fetch_part 866753761 21e42d4b4afcc6413060ebe085ddb8d0a4ee9e1126c57433414fa9db9a05931e 6
-          fetch_part 868082578 aec16e19eafaca02e08ac4d261022074c46cf00e28feffe696469d0d52f7e1fe 7
+          fetch_part 866739898 e9bb9c743765f58898da6ee968865b0509b61ae07f1918e2edc9239574279347 1 & job0=$!
+          fetch_part 866739892 2cf529c7b0bad8529a17ab3b49368707558f8fbfccbfd5206aa5355cb0d13083 2 & job1=$!
+          fetch_part 866739900 bfdd46b56adc153706099719200f2adb10315ba12c668501c3ed1af38ec8826d 3 & job2=$!
+          wait "$job2"
+          wait "$job1"
+          wait "$job0"
+          fetch_part 866739896 4043d1d363356e5d6112ba9ea400a7d1a277dfcf1aa87b7556cac72d74c072f8 4 & job3=$!
+          fetch_part 866739903 e310914c9aba284b5250dcb9b9bdd1c70510c972ca13c5cfc4bc39956b5ae2a6 5 & job4=$!
+          fetch_part 866753761 21e42d4b4afcc6413060ebe085ddb8d0a4ee9e1126c57433414fa9db9a05931e 6 & job5=$!
+          wait "$job5"
+          wait "$job4"
+          wait "$job3"
+          fetch_part 868082578 aec16e19eafaca02e08ac4d261022074c46cf00e28feffe696469d0d52f7e1fe 7 & job6=$!
+          wait "$job6"
       - name: Check every private member before cold reads
         run: python3 .validation/tools/validation/game_inputs.py
       - name: Install pinned Godot
@@ -71,7 +78,7 @@ jobs:
           PYTHONPATH: .validation/tools/validation
         run: |
           python3 -u .review/tools/check.py > "$RUNNER_TEMP/play.log" 2>&1 || {
-            grep -E '^(PAIR_JOB |PLAY |Traceback|  File |ERROR:|SCRIPT ERROR:|[A-Za-z]+Error:)' "$RUNNER_TEMP/play.log" | tail -400 | cut -c1-900
+            grep -E '^(PAIR_JOB |PLAY |Traceback|  File |ERROR:|SCRIPT ERROR:|[A-Za-z]+Error:)' "$RUNNER_TEMP/play.log" | tail -420 | cut -c1-900
             exit 1
           }
           grep -E '^(PAIR_JOB |PLAY |177[89]-|1781-|candidate-)' "$RUNNER_TEMP/play.log" | cut -c1-1100
