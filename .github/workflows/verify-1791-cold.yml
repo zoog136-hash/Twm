@@ -1,4 +1,4 @@
-name: Look up existing signed 1791 artifact and exact startup archive for profile replay
+name: Identify the already approved startup archive by digest and the 1791 publication APK
 on:
   push:
     branches: [validation/1791-cold-main-ab]
@@ -30,10 +30,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for repo in zoog136-hash/- zoog136-hash/Twm; do
-            gh api "repos/$repo/releases/tags/startup-523.1790" --jq '.assets[]| [.id,.name,.size,.digest]' || true
-          done
-          gh api 'repos/zoog136-hash/-/releases/tags/playtest-latest' --jq '.assets[]| [.id,.name,.size,.digest]' | grep -E '1791|APK|apk|1792' || true
-          gh api 'repos/zoog136-hash/-/releases/assets/899595232' -H 'Accept: application/octet-stream' > "$RUNNER_TEMP/TWILIGHT.apk" && sha256sum "$RUNNER_TEMP/TWILIGHT.apk" || true
-          gh api 'repos/zoog136-hash/-/actions/artifacts/17198554800/zip' > "$RUNNER_TEMP/old.zip" && unzip -l "$RUNNER_TEMP/old.zip" | head -20 || true
+          gh api --paginate 'repos/zoog136-hash/Twm/releases?per_page=100' --jq '.[] | .tag_name as $tag|.assets[]|select(.size==93073044 or (.name|test("startup|1791|시작|세계수";"i")))|[$tag,.id,.name,.size,.digest]' | tail -60
+          gh api --paginate 'repos/zoog136-hash/Twm/actions/artifacts?per_page=100' --jq '.artifacts[]|select(.name|test("startup|1791";"i"))|[.name,.id,.size_in_bytes,.expired]' | head -30 || true
+          gh api 'repos/zoog136-hash/-/actions/artifacts/17198554800/zip' > "$RUNNER_TEMP/old.zip"
+          unzip -p "$RUNNER_TEMP/old.zip" TWILIGHT_ANDROID_PLAYTEST.apk | sha256sum
+          gh api 'repos/zoog136-hash/-/actions/artifacts/17198683841/zip' > "$RUNNER_TEMP/update.zip"
+          unzip -l "$RUNNER_TEMP/update.zip" | head -20 || true
           python3 tools/check_no_legacy_resources.py --root .
