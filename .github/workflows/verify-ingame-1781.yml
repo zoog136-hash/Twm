@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: private-stage-1787-21
+  group: private-stage-1787-22
   cancel-in-progress: false
 jobs:
   review:

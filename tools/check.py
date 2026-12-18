@@ -46,7 +46,23 @@ def test(tag,case,marker,args=None,alias=None):
 pinned['trial']='3a8b3d69f26a2e33091371a7f7d6252a7b7caf0d'
 stage('trial')
 root=stages['trial']
-
-tests=[test('trial','system_loot_card_reveal_main_test','GACHA_SHORTCUT_RESULT',['--native-retry','--only=변신'],'reel')]
-tests.extend([test('trial','system_loot_chat_main_test','PLAY_SYSTEM_RESULT',options,label) for options,label in [([], 'chat'),(['--floor'],'floor')]])
-assert all(tests)
+import zipfile,collections
+desc=json.loads((pack/'source523_pack.json').read_bytes())
+with zipfile.ZipFile(pack/desc["tables"]["path"]) as z:
+    read=lambda n:json.loads(z.read("content/"+n+".json"))['rows']
+    items={r['ID']:r for r in read("ItemClass")}
+    entities=collections.defaultdict(list)
+    for r in read("LuckyBagEntityView"):entities[r["LuckyBagClassID"]].append(r)
+    typ=next(r['ID'] for r in read("BonusType") if r['Name']=="LuckyBagClassID")
+    bonus={r["ID"]:r['Value'] for r in read("Bonus") if r.get("BonusTypeID")==typ}
+    candidates=[]
+    for r in read("ItemBonus"):
+        k=r.get("ItemClassID")
+        v=entities.get(bonus.get(r["BonusID"]),[])
+        if k not in items or items[k].get("TestItem",True) or items[k].get('MaxStackAmount',0)<3 or len(v)!=1:continue
+        reward=v[0]['ItemClassID']
+        if items.get(reward,{}).get("GradeID") not in (4,5,32,52) or v[0].get("Probability")!=10000000:continue
+        candidates.append([k,reward])
+    print("PLAY inputs",len(candidates),candidates[:6])
+(root/'tests/box_system_trial.gd').write_text("extends \"res://tests/bag_box_quantity_main_test.gd\"\nfunc installed() -> void:\n\tworld.field_population.set_process(false)\n\tworld.player.set_physics_process(false)\n\tworld._clear_monsters()\n\tworld.level=90\n\tDROP.rotate_ended_dates=true\n\tfor pair: Array in INPUTS:\n\t\tvar id:=int(pair[0])\n\t\tvar reward:=int(pair[1])\n\t\tvar rec:Dictionary=world.source_item_definition(id).get(\"native_record\",{})\n\t\tif rec.is_empty(): continue\n\t\tvar spec: Dictionary=BATCH.NATIVE_FIELDS.field_view(rec,\"source_use_spec\",{})\n\t\tif spec.get(\"kind\")!=\"guaranteed_bag\" or not spec.get(\"blocked_reasons\",[]).is_empty() or BATCH._special(spec): continue\n\t\tif world.source_item_definition(reward).get(\"native_record\",{}).is_empty():continue\n\t\tif not INV.commit(world,[{\"item_class_id\":id,\"amount\":3,\"bless_raw\":1,\"enchant\":0}],{\"kind\":\"twilight_debug_catalog\",\"initial_level_origin\":\"twilight_debug_default_zero\"}):continue\n\t\tprint(\"PLAY_CHOSEN \",id,\" \",reward)\n\t\tif not await open_bag_button():return\n\t\tfor frame in 5:await process_frame\n\t\tvar n: int=world.hud.system_loot.size()\n\t\tfor button: String in [\"Btn_Cancel\",\"Btn_Select\"]:\n\t\t\tawait _bag_action(id)\n\t\t\tvar popup: RefCounted=_controller().drop_confirm_popup()\n\t\t\tif not ck(popup!=null and popup.is_open(),\"real keypad\"):return\n\t\t\tawait key(popup,\"Btn_No_2\")\n\t\t\tawait key(popup,button)\n\t\t\tfor frame in 5:await process_frame\n\t\t\tprint(\"PLAY_AWARD \",button,\" \",_amount(id),\" \",_amount(reward),\" \",world.hud.system_loot,\" \",world.hud.message_label.text.left(82))\n\t\t\tif button==\"Btn_Cancel\":ck(_amount(id)==3 and _amount(reward)==0 and n==world.hud.system_loot.size(),\"cancel unchanged\")\n\t\tif not ck(_amount(id)==1 and _amount(reward)>0 and n+1==world.hud.system_loot.size(),\"committed once\"):return\n\t\tvar loot:Dictionary=world.hud.system_loot.back()\n\t\tck(loot.id==reward and loot.amount==_amount(reward),\"correct amount\")\n\t\treload_inventory()\n\t\tfor frame in 5:await process_frame\n\t\tck(_amount(id)==1 and _amount(reward)==loot.amount and world.hud.system_loot.is_empty(),\"reload\")\n\t\tcompleted_choices=true\n\t\tcompleted_normal=true\n\t\treturn\n".replace("INPUTS",json.dumps(candidates[:90])))
+assert test('trial','box_system_trial','BAG_BOX_QUANTITY_RESULT',['--require-box-ui'],'box')
