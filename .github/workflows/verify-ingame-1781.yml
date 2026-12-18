@@ -1,11 +1,11 @@
-name: Verify stacked high-grade drops at capacity, full bag and refused box writes
+name: Reverse receipt control order and measure each visible queued line through expiry
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: private-stage-1787-29
+  group: private-stage-1787-30
   cancel-in-progress: false
 jobs:
   review:
