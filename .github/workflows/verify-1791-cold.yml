@@ -1,4 +1,4 @@
-name: Unmodified installed-pack tests on merchant rules, weight and the original gacha windows
+name: Measure cash.reveal through first and next results and verify live grade loops on UI52
 on:
   push:
     branches: [validation/1791-cold-main-ab]

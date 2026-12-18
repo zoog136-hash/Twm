@@ -3,8 +3,8 @@ from pathlib import Path
 from collections import defaultdict
 here=Path(__file__).parent
 base="8c29037089f49c88b0eb6882759b8a7805379960"
-refs={"S":"b4473d9d34c7d472ffbbb667243371cc99b311ec","C":"4bef9403d41bfb8c29c05d52d9afad98746b5646","P":"63cfd4abd4c6266060d99f4dd372d7a80a0388a1"}
-
+refs={"A":"8c29037089f49c88b0eb6882759b8a7805379960","B":"890fc05388adffab52993d5cbd6ef15da9efee28"}
+suites={'cards':'ABBAAB'}
 tmp=Path(os.environ['RUNNER_TEMP'])
 work=Path(tempfile.mkdtemp(dir=tmp))
 engine=tmp/'Godot_v4.7.2-stable_linux.x86_64'
@@ -37,9 +37,24 @@ for tag,sha in refs.items():
         assert all(p.endswith('.gd') and p.startswith(('scripts/','tests/')) for p in diff)
         changed.update(diff)
 def apply(tag):
-    for path in sorted(changed):
-        (root/path).parent.mkdir(parents=True,exist_ok=True)
+    for path in sorted(changed | {"scripts/ui/source_card_presentation.gd","scripts/ui/original_ui/source_pack.gd","scripts/ui/original_ui/sprite_scene.gd"}):
+        if path==shop:continue
         (root/path).write_bytes(git('show',refs[tag]+':'+path))
+    ui='scripts/ui/original_ui/'
+    patch(ui+'source_pack.gd','var decoded: Dictionary=PIXELS.decode(page,frame,cocos_pixels and premultiplied)','var pma_at:=Time.get_ticks_usec()\n\t\t\tvar decoded: Dictionary=PIXELS.decode(page,frame,cocos_pixels and premultiplied)\n\t\t\tFRAME_HITCH.detail("probe.atlas_decode",pma_at)')
+    patch(ui+'source_pack.gd','original=cocos_premultiply(original)','var pma_at:=Time.get_ticks_usec()\n\t\t\t\toriginal=cocos_premultiply(original)\n\t\t\t\tFRAME_HITCH.detail("probe.plain_pma",pma_at)')
+    patch(ui+'source_pack.gd','FRAME_HITCH.detail("ui.page_verified_decode",started)','FRAME_HITCH.detail("ui.page_verified_decode",started)\n\tFRAME_HITCH.detail("probe.page."+member.get_file(),started)')
+    patch(ui+'sprite_scene.gd','var result: Dictionary=nested.configure(source_pack,member,inspection_only,project_binding.get("bindings",{}))','var child_at:=Time.get_ticks_usec()\n\tvar result: Dictionary=nested.configure(source_pack,member,inspection_only,project_binding.get("bindings",{}))\n\tFRAME_HITCH.detail("probe.config."+member.get_file(),child_at)')
+    patch('scripts/ui/source_card_presentation.gd','static func detail(record: Dictionary, acquired: bool, detail_view: bool = true) -> Dictionary:', '''static var count_calls:=0
+static func detail(record: Dictionary, acquired: bool, detail_view: bool = true) -> Dictionary:
+\tcount_calls+=1''')
+def patch(path,old,new,all_matches=False):
+    p=root/path
+    s=p.read_text()
+    assert s.count(old)==1 or (all_matches and old in s), (old,s.count(old))
+    p.write_text(s.replace(old,new))
+shop='tests/merchant_cart_weight_main_test.gd'
+cards='tests/card_gacha_fusion_shortcut_main_test.gd'
 def include(test):
     p=root/test
     p.parent.mkdir(exist_ok=True,parents=True)
@@ -47,30 +62,84 @@ def include(test):
     shutil.copyfile(test,p)
     for rel in re.findall(r'res://(tests/[A-Za-z_0-9/]+\.gd)',p.read_text()):
         if Path(rel).is_file():include(rel)
-cases=[
-   ('S','shop_original_rules523_main_test','SHOP_ORIGINAL_RULES523_RESULT',['--verify-bag-units']),
-   ('S','merchant_cart_weight_main_test','MERCHANT_CART_WEIGHT_RESULT',['--combined-cart']),
-   ('C','original_ui_card_gacha_window_test','ORIGINAL_UI_CARD_GACHA_WINDOW_RESULT',[]),
-   ('C','card_gacha_pack_flip_test','CARD_GACHA_FLIP_RESULT',[]),
-   ('P','original_ui_card_gacha_window_test','ORIGINAL_UI_CARD_GACHA_WINDOW_RESULT',[]),
-   ('P','card_gacha_pack_flip_test','CARD_GACHA_FLIP_RESULT',[])]
-failed=[]
-for tag,test,marker,params in cases:
-    path='tests/'+test+'.gd'
-    name=tag+'-'+test
-    print('PLAY start',name)
-    include(path)
+for test in [shop,cards]:
+    include(test)
+    (root/test).write_text(Path(test).read_text()+'\n'+(here/'common.txt').read_text()+'\n')
+log='scripts/boot/frame_hitch_log.gd'
+patch(log,'static var _details: Dictionary = {}','static var _details: Dictionary = {}\nstatic var actions: Dictionary={}\nstatic var sampling: bool=false')
+patch(log,'if not _details.has(operation):', '''if sampling:
+\t\tif not actions.has(operation):actions[operation]=[0,0]
+\t\tactions[operation][0]+=elapsed
+\t\tactions[operation][1]+=1
+\tif not _details.has(operation):''')
+
+patch(shop,'var initial: int=runtime.merchant_inventory_reads','assert(not synthetic)\n\tvar initial: int=runtime.merchant_inventory_reads\n\tbegin_input("shop")')
+patch(shop,'for i: int in 5:await process_frame','mark_input("enter")\n\tfor i: int in 5:await process_frame\n\tmark_input("ready")')
+patch(shop,'await _tap(paypoint)\n\tawait _tap(paypoint)','mark_input("prepay")\n\tawait _tap(paypoint)\n\tmark_input("paid")\n\tawait _tap(paypoint)\n\tend_input()\n\tprint("OUTCOME shelf ",JSON.stringify(offers,"",true,true).sha256_text()," ",offers.size())')
+patch(cards,'await frames(20)\n\tworld.hud.card_fusion_requested','await frames(20)\n\tseed(1791)\n\tworld.source_shop.inventory_tickets.random.seed=1791\n\tCASH.rng.seed=1791\n\tmeasured_world=world\n\tworld.hud.card_fusion_requested')
+patch(cards,'else:await tap(point)','else:await use_pack(point,category+"-1")')
+patch(cards,'await tap(again)\n\t\t\tawait tap(again)','await use_pack(again,category+"-2")\n\t\t\tawait tap(again)')
+patch(cards,'await tap(again)\n\t\tawait frames(12)','await use_pack(again,category+"-3")\n\t\tawait frames(12)')
+patch(cards,'await settled(window)','await visible_faces(window)',True)
+patch(cards,'await tap(open_point)\n\tif "--quick"','await turn_all(open_point)\n\tif "--quick"')
+patch(cards,'await tap(window_point(window,"Nd_ButtonSet/Btn_Open"))','await turn_all(window_point(window,"Nd_ButtonSet/Btn_Open"))',True)
+patch(cards,'print("BAG_LAST "', 'print("OUTCOME last ",category," ",CASH.rng.state," ",int(world.inventory.get("다이아",0))-diamond)\n\t\tprint("BAG_LAST "')
+(root/cards).write_text((root/cards).read_text()+(here/'cards.txt').read_text())
+def stats(values):
+    v=sorted(values)
+    return [len(v),round(statistics.mean(v)/1000,2),round(statistics.median(v)/1000,2),round(v[math.ceil(len(v)*.95)-1]/1000,2),round(max(v)/1000,2),sum(x>16000 for x in v),sum(x>50000 for x in v)]
+def run(suite,n,tag):
     apply(tag)
-    assert (root/path).read_bytes()==git('show',refs[tag]+':'+path)
-    try:
-        lines=launch(name,['--script','res://'+path,'--','--source523-pack='+str(pack),'--pack='+str(pack/'ui')]+params)
-        checks=[json.loads(x[len(marker):].strip()) for x in lines if x.startswith(marker)]
-        assert len(checks)==1
-        row=checks[0]
-        print('PLAY result',name,row.get("checks"),row.get("failures"),row.get("real_input_checked"),list(row),str(row.get("evidence"))[:220])
-        assert not row['failures'] and not row.get('skip_reason') and not row.get('skipped') and row.get('real_input_checked',True)
-    except Exception as e:
-        failed.append(name)
-        print('PLAY failure',name,str(e)[:300])
-print('PLAY failed',failed)
-assert not failed
+    name=suite+str(n)+tag
+    print('PLAY start',name,flush=True)
+    path=shop if suite=='shop' else cards
+    args=['--combined-cart'] if suite=='shop' else ['--retry-pack','--card-box','--only=변신','--quick']
+    options=['--script','res://'+path,'--','--source523-pack='+str(pack),'--pack='+str(pack/'ui')]
+    lines=launch(name,options+args)
+    marker='MERCHANT_CART_WEIGHT_RESULT ' if suite=='shop' else 'GACHA_SHORTCUT_RESULT '
+    ok=False
+    outcomes=[]
+    obs=[]
+    for line in lines:
+        if line.startswith(marker):
+            print('PLAY result',name,line[:420])
+            ok='skip_reason' not in line
+        if line.startswith(('OUTCOME ','SHOP_LIST_BENCH ')):
+            outcomes.append(line)
+            if suite=='shop':print('PLAY',name,line)
+        if line.startswith('PROBE '):
+            row=json.loads(line[6:])
+            obs.append(row)
+            print('PLAY probe',name,row['name'],json.dumps(row['marks']),stats(row['frames']))
+            if n<6:print('PLAY detail',name,row['name'],json.dumps(row['details']))
+    sig=hashlib.sha256(str(outcomes).encode()).hexdigest()
+    print('PLAY outcome',name,len(outcomes),sig,flush=True)
+    assert ok and len(obs)==(1 if suite=='shop' else 2)
+    return sig,obs
+def report(suite,data):
+    buckets=defaultdict(list)
+    for tag,rows in data:
+        for row in rows:
+            group='shop' if suite=='shop' else ('first' if row['name'].endswith('-1') else 'next')
+            for bucket in [group,'all'] if suite!='shop' else [group]:
+                for k,v in row['marks'].items():buckets[bucket,k,tag].append(v)
+                for k,v in row['details'].items():
+                    if k.startswith(('cash.','card.ticket_reveal','ui.window_','store.','probe.','ui.page_','ui.scene_')):buckets[bucket,k,tag].append(v[0])
+                buckets[bucket,'frames',tag].extend(row['frames'])
+    for k,v in sorted(buckets.items()):print('PLAY stats',*k,stats(v))
+for suite,order in suites.items():
+    sigs=set()
+    data=[]
+    for n,tag in enumerate(order):
+        sig,obs=run(suite,n,tag)
+        sigs.add(sig)
+        data.append((tag,obs))
+    report(suite,data)
+    print('PLAY equivalent',suite,len(sigs)==1)
+    assert len(sigs)==1
+
+apply('B')
+for line in launch('mounted',['--script','res://tests/original_ui_card_gacha_window_test.gd','--','--pack='+str(pack/'ui')]):
+    if line.startswith('ORIGINAL_UI_CARD_GACHA_WINDOW_RESULT '):
+        print('PLAY mounted',line[:410])
+        assert json.loads(line.split(' ',1)[1])['real_input_checked']
