@@ -1,11 +1,11 @@
-name: Time verified table opens and first joins before and after field cache release
+name: Compare bounded reuse at World release against 1789 before and after real field deaths
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: private-stage-1787-38
+  group: private-stage-1787-39
   cancel-in-progress: false
 jobs:
   review:
