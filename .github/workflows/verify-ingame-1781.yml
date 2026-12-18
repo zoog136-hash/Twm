@@ -1,11 +1,11 @@
-name: Verify floor touch and category colours with real award events
+name: Verify UI52 passive notice, original system choice and second ground tap
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: private-stage-1787-18
+  group: private-stage-1787-19
   cancel-in-progress: false
 jobs:
   review:
