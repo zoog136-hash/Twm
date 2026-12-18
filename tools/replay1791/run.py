@@ -3,7 +3,7 @@ from pathlib import Path
 from collections import defaultdict
 here=Path(__file__).parent
 base="989d2c24b3e6446cd35068492f03878f7e1acaf2"
-refs={'B':'13042a5e7ba174bf386ad14e5220a4cdc813eb7c'}
+refs={'B':'f6d7c661b801e6c4746d89a61460c11d60a87eab'}
 
 tmp=Path(os.environ['RUNNER_TEMP'])
 work=Path(tempfile.mkdtemp(dir=tmp))
@@ -226,7 +226,7 @@ func observe(label: String, t: int, always: bool=false) -> void:
 patch(action,'\troot.size = Vector2i(1280, 720)','\tseed(1794)\n\troot.size = Vector2i(1280, 720)')
 patch(action,'\tDROPS.probing=true','\tworld.rng.seed=1794\n\tDROPS.probing=true')
 trial=os.environ['TRIAL']
-schedule=[{'touch':('touch',359,25,'ABBA'),'later':('later',359,100,'BAAB')}[trial]]
+schedule=[{'chase':('chase',359,25,'ABBA'),'later':('later',359,100,'BAAB')}[trial]]
 
 cases={}
 for phase,npc,wait,order in schedule:
@@ -236,6 +236,7 @@ for phase,npc,wait,order in schedule:
         print("PLAY begin",name)
         v=play(name,["--idle="+str(wait),"--trigger="+phase,"--npc="+str(npc),"--seed=1791"])
         assert v['outcome'][:2]==[npc,1] and v['outcome'][3:]==[293,{'다이아':7},True,0,True]
+        if phase=='chase':assert v['route'][0]>=2
         assert v['toggles']==[True,False] and len(v.get('impacts',[]))==1 and v['impacts'][0][-1]=='359'
         assert v['scenario'][1]>0 and v['scenario'][3] and len(v['events'])>0
         assert v['floor'] in ([],[['다이아',7]])

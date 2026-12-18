@@ -1,4 +1,4 @@
-name: Measure safe-region rejection with real AUTO input, terrain reads and identical placed actors
+name: Verify village sampling on current head with original AUTO movement and a stationary melee control
 on:
   push:
     branches: [validation/1791-cold-main-ab]
@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        trial: [touch, later]
+        trial: [chase, later]
     name: auto-pad-${{ matrix.trial }}
     timeout-minutes: 90
     permissions:

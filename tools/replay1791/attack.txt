@@ -100,6 +100,24 @@ func run() -> void:
 	world.hp=world.max_hp
 	target.set_physics_process(false)
 	target.global_position=world.player.global_position+Vector2(10,3)
+	if arg("trigger","")=="chase":
+		var field: Variant=world.field_map
+		var origin: Vector2i=field.world_to_cell(world.player.global_position)
+		var found_route:=false
+		for heading: int in [2,4,6,0,1,3,5,7]:
+			var cell:=origin
+			for step: int in range(5):
+				if not field.can_step(cell,heading):break
+				cell+=OriginalPlayableField.DIRECTIONS[heading]
+				var point: Vector2=field.cell_to_world(cell)
+				if field.is_safe(point) or not field.line_clear(world.player.global_position,point):break
+				if step<3:continue
+				target.global_position=point
+				if not world._target_in_current_weapon_range(target):
+					found_route=true
+					break
+			if found_route:break
+		if not found_route:print("ACTION no_valid_chase");quit(1);return
 	target.hp=1
 	world._select_monster(target)
 	world.auto_attack_timer=0.0
@@ -136,15 +154,17 @@ func run() -> void:
 	await tap(center(attack))
 	if not world.player.auto_enabled:print("ACTION auto_failed ",toggle_count);quit(1);return
 	var route: Array=[]
+	var start_cell: Vector2i=world.field_map.world_to_cell(start_at)
+	route.append([start_cell.x,start_cell.y])
 	for i: int in 220:
 		if not is_instance_valid(target) or target.dead:break
-		var here: Vector2=world.player.global_position-start_at
-		var state: Array=[here.x,here.y,world.player.click_path.size()]
+		var here: Vector2i=world.field_map.world_to_cell(world.player.global_position)
+		var state: Array=[here.x,here.y]
 		if route.is_empty() or route[-1]!=state:route.append(state)
 		await process_frame
 	var hit:=Time.get_ticks_usec()-click
 	strikes=1 if not is_instance_valid(target) or target.dead else 0
-	print("ACTION route ",JSON.stringify([route.size(),digest(route),route.slice(0,3),world.player.auto_enabled]))
+	print("ACTION route ",JSON.stringify([route.size(),digest(route),route.slice(0,10),world.player.auto_enabled]))
 	var on_floor: int=world.ground_loot.views.size()
 	var floor_summary: Array=[]
 	for pending: Dictionary in world.ground_loot.records.values():floor_summary.append([pending.get("item_name"),pending.get("quantity")])
