@@ -1,4 +1,4 @@
-name: Measure original Aden field drop reading with standalone benchmark staged
+name: Check field touch attack on live NPC with original ground pickup and save reload
 on:
   push:
     branches: [validation/1791-cold-main-ab]

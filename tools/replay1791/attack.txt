@@ -1,0 +1,190 @@
+extends SceneTree
+## First kill of each monster kind after a real Land entry in the actual Main
+## (original pack). Enters a Land under the shown loading cover, waits
+## --idle frames in play, then kills one live monster of each distinct
+## original NPC (nearest first, --gap frames apart) and prints that kill
+## frame's drop.* / kill.* frame hitch details, plus the entry's drop prewarm
+## and preadmit summaries. Test-only: nothing is saved.
+## --levelups=N: N consecutive level-up kills, each frame's level.* details
+## and the next frame.
+## Args: --phone=1 (loader off, no screen copy: the phone's settings),
+##       --land=<LandID, default 22792 오만의 탑 1층>, --idle=<frames, default 180>,
+##       --kinds=<max kinds, default 8>, --gap=<frames between kills, default 30>
+##   xvfb-run -a godot --path <repo> --rendering-driver opengl3 --fixed-fps 60 -s res://tests/benchmark_first_kill_drops.gd -- --source523-pack=<root> --twilight-cooked-actors=<cooked> --phone=1
+const QA = preload("res://tests/qa_class_selection.gd")
+const HITCH = preload("res://scripts/boot/frame_hitch_log.gd")
+const DEF = preload("res://scripts/resources/current523_definition_rows.gd")
+const DROPS = preload("res://scripts/loot/patch523_monster_drops.gd")
+var world: Node
+
+func _initialize() -> void: call_deferred("run")
+
+func arg(name: String, fallback: String) -> String:
+	for value: String in OS.get_cmdline_user_args():
+		if value.begins_with("--" + name + "="): return value.split("=", true, 1)[1]
+	return fallback
+
+func window(prefixes: Array) -> Dictionary:
+	var result: Dictionary = {}
+	for key: String in HITCH._window_details:
+		for prefix: String in prefixes:
+			if key.begins_with(prefix):
+				var row: Array = HITCH._window_details[key]
+				result[key] = snappedf(float(row[0]) / 1000.0, 0.1)
+				break
+	return result
+
+func run() -> void:
+	if arg("phone", "0") == "1":
+		preload("res://scripts/resources/sp2_background_loader.gd").enabled = false
+		preload("res://scripts/animation/source_sp2_compositor.gd").screen_copy_available = false
+		preload("res://scripts/ui/original_ui/source_blend.gd").screen_copy_available = false
+	root.size = Vector2i(1280, 720)
+	world = load("res://Main.tscn").instantiate()
+	root.add_child(world)
+	for frame: int in 30: await process_frame
+	if not QA.enter_game(world): print("FIRST_KILL_FAIL enter"); quit(1); return
+	await QA.wait_for_aden_source(self, world)
+	world.save_timer = -100000
+	for child: Node in world.get_children():
+		if child.get_script() == preload("res://scripts/boot/frame_hitch_probe.gd"): child.set("_alive_at", 1 << 60)
+	for frame: int in 120: await process_frame
+	var land: int = int(arg("land", "22792"))
+	var best: Array = []
+	var best_area: int = -1
+	for territory: Dictionary in DEF.related("Territories", "LandID", land):
+		var box: Array = [int(territory.get("StartX", 0)), int(territory.get("StartY", 0)), int(territory.get("EndX", 0)), int(territory.get("EndY", 0))]
+		var area: int = (box[2] - box[0]) * (box[3] - box[1])
+		if area > best_area and box[2] >= box[0] and box[3] >= box[1]: best = box; best_area = area
+	# --x/--y: arrive at that source point instead of the largest Territory.
+	if arg("x", "") != "": best = [int(arg("x", "0")) - 2, int(arg("y", "0")) - 2, int(arg("x", "0")) + 2, int(arg("y", "0")) + 2]
+	var waive: Array = world.ITEM523_TELEPORT_WAIVE.duplicate() + ["MinLevel", "LandCondition", "CompetitionDungeonLand"]
+	# --mode=cover (shown loading cover), direct (no cover: a travel scroll's
+	# content523_enter_land) or stay (no travel: the boot map's first kills).
+	var enter_us:=Time.get_ticks_usec()
+	var mode: String = arg("mode", "cover")
+	var entered: Variant = {}
+	if mode == "cover": entered = await world.run_dungeon_loading(Callable(world, "content523_enter_land_loading").bind(land, best, waive, {}))
+	elif mode == "direct": entered = world.content523_enter_land(land, best, waive)
+	var population: Variant = world.get("field_population")
+	print("FIRST_KILL_ENTRY ", JSON.stringify({"land": land, "mode": mode, "result": entered,
+		"drop_prewarm": population.get("last_drop_prewarm") if population != null else null, "preadmit": population.get("last_preadmit") if population != null else null}))
+	var enter_elapsed:=Time.get_ticks_usec()-enter_us
+	var idle_hitch: Dictionary = {}
+	HITCH.take_window(1)
+	var last:=Time.get_ticks_usec()
+	var idle_frames: Array=[]
+	Engine.max_fps=60
+	for frame: int in int(arg("idle", "180")):
+		world.hp = world.max_hp
+		await process_frame
+		idle_frames.append(Time.get_ticks_usec()-last)
+		last=Time.get_ticks_usec()
+	idle_hitch = window(["drop.", "spawn.", "pop."])
+	print("FIRST_KILL_IDLE ", JSON.stringify(idle_hitch))
+	var monsters: Array=[]
+	var best_distance: float=INF
+	var target: Variant
+	for slot: Dictionary in population.slots:
+		var monster: Variant=slot.get("monster")
+		if not is_instance_valid(monster) or monster.dead or not monster.visible:continue
+		var npc: int=int(monster.loot_source_identity.get("source_npc_id",-1))
+		if npc<0:continue
+		if npc not in monsters:monsters.append(npc)
+		var distance: float = (monster as Node2D).global_position.distance_to(world.player.global_position)
+		if distance<best_distance and (arg("npc","") == "" or int(arg("npc",""))==npc):
+			best_distance=distance
+			target=monster
+	var attack: Control=control_at(world.hud,31780)
+	if attack==null:attack=control_at(world.hud,31376)
+	var pick: Control=control_at(world.hud,30208)
+	print("ACTION entry ",JSON.stringify([monsters,enter_elapsed,idle_hitch,attack!=null,pick!=null]))
+	print("IDLE ",JSON.stringify(idle_frames))
+	if attack==null or pick==null or target==null:quit(1);return
+	var npc_id: int=int(target.loot_source_identity.source_npc_id)
+	world.hp=world.max_hp
+	target.set_physics_process(false)
+	target.global_position=world.player.global_position+Vector2(10,3)
+	target.hp=1
+	world._select_monster(target)
+	world.auto_attack_timer=0.0
+	world.rng.seed=int(arg("seed","1791"))
+	world._hunt_diamond_rng.seed=1791
+	world.deferred_save_enabled=true
+	var before: Dictionary=world.inventory.duplicate(true)
+	var gold: int=world.gold
+	world.hud.attack_pressed.connect(func():strikes+=1)
+	print("ACTION controls ",[npc_id,center(attack),center(pick),world._target_in_current_weapon_range(target),attack.is_visible_in_tree(),pick.is_visible_in_tree()])
+	HITCH.take_window(1)
+	var click:=Time.get_ticks_usec()
+	previous=click
+	process_frame.connect(sample)
+	await tap(center(attack))
+	for i: int in 150:
+		if not is_instance_valid(target) or target.dead:break
+		if i>0 and i%60==0:await tap(center(attack))
+		await process_frame
+	var hit:=Time.get_ticks_usec()-click
+	var on_floor: int=world.ground_loot.views.size()
+	print("ACTION kill ",JSON.stringify([strikes,hit,on_floor,world.gold-gold,window(["drop.","kill."]),target.hp if is_instance_valid(target) else -1]))
+	if on_floor==0:quit(1);return
+	await tap(center(pick))
+	for i: int in 140:
+		if world.ground_loot.views.is_empty():break
+		if i>0 and i%60==0:await tap(center(pick))
+		await process_frame
+	var taken:=Time.get_ticks_usec()-click
+	var receipt: Dictionary={}
+	for key: Variant in world.inventory:
+		if world.inventory[key]!=before.get(key,0):receipt[key]=world.inventory[key]-before.get(key,0)
+	var paid: int=world.gold
+	world._notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	var saved:=Time.get_ticks_usec()-click
+	await frames(3)
+	process_frame.disconnect(sample)
+	var remaining: int=world.ground_loot.views.size()
+	var path_ok:=FileAccess.file_exists(world.save_path())
+	world._load_game(true)
+	var restored: bool=paid==world.gold and world.ground_loot.views.is_empty()
+	for key: Variant in receipt:
+		if world.inventory.get(key,0)!=before.get(key,0)+receipt[key]:restored=false
+	print("ACTION outcome ",JSON.stringify([npc_id,strikes,on_floor,paid-gold,receipt,path_ok,remaining,restored]))
+	print("ACTION elapsed ",JSON.stringify([enter_elapsed,hit,taken,saved]))
+	print("FRAMES ",JSON.stringify(durations))
+	quit(0 if restored and path_ok and remaining==0 and not receipt.is_empty() and strikes>0 else 1)
+
+var durations: Array=[]
+var previous: int
+var strikes:=0
+func sample() -> void:
+	var t:=Time.get_ticks_usec()
+	durations.append(t-previous)
+	previous=t
+
+func control_at(hud: Node,offset: int) -> Control:
+	var controller: Variant = hud.get("original_main_ui_controller")
+	if not is_instance_valid(controller): return null
+	var scene: Variant = controller.get("_combat_scene")
+	if not is_instance_valid(scene): return null
+	var node: Variant = scene.get("source_nodes").get(offset)
+	var button: Variant = node.get_meta("source_button") if is_instance_valid(node) and node.has_meta("source_button") else null
+	var area: Variant = button.get("_input_area") if is_instance_valid(button) else null
+	return area if area is Control else null
+
+
+func center(control: Control) -> Vector2:
+	return control.get_global_transform_with_canvas()*(control.size*0.5)
+
+
+func tap(at: Vector2) -> void:
+	for pressed: bool in [true,false]:
+		var event := InputEventScreenTouch.new()
+		event.index = 0; event.position = at; event.pressed = pressed
+		root.push_input(event,true)
+		await process_frame
+	await frames(1)
+
+
+func frames(count: int = 6) -> void:
+	for frame: int in range(count): await process_frame
+

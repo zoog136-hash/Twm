@@ -23,7 +23,7 @@ def launch(name,options):
     errors=[s for s in lines if 'SCRIPT ERROR' in s or 'Parse Error' in s or s.startswith('ERROR:')]
     if p.returncode or errors:
         print('PLAY errors',name,p.returncode,len(errors))
-        for s in errors[:12]+lines[-10:]:print('PLAY diagnostic',s[:350])
+        for s in errors[:12]+[l for l in lines if l.startswith('ACTION ')]+lines[-10:]:print('PLAY diagnostic',s[:350])
     assert p.returncode==0 and not errors,name
     return lines
 subprocess.run(['python3','tools/ci_core.py','--stage',root,'--prepare-only','--godot',engine,'--logs',work/'logs'],check=True)
@@ -56,35 +56,20 @@ def include(test):
 def stats(values):
     v=sorted(values)
     return [len(v),round(statistics.mean(v)/1000,2),round(statistics.median(v)/1000,2),round(v[math.ceil(len(v)*.95)-1]/1000,2),round(max(v)/1000,2),sum(x>16000 for x in v),sum(x>50000 for x in v)]
-patch("scripts/maps/idle_drop_read.gd","var done := Drops.warm_item_step(item_id, budget_usec)","Drops.sample_times={}\n\t\tvar done := Drops.warm_item_step(item_id, budget_usec)\n\t\tvar spent:=Time.get_ticks_usec()-started\n\t\tprint(\"STEP \",JSON.stringify([spent,item_id,int(job.identity.source_npc_id),done,Drops.sample_times]))")
-patch("scripts/loot/patch523_monster_drops.gd","static func warm_item_step(item_id: int, budget_usec: int) -> bool:","static var sample_times: Dictionary={}\nstatic func warm_item_step(item_id: int, budget_usec: int) -> bool:\n\tvar probe:=Time.get_ticks_usec()")
-patch("scripts/loot/patch523_monster_drops.gd","if ids.is_empty():\n\t\t\twarm_item(item_id)","sample_times[\"discovery\"]=Time.get_ticks_usec()-probe\n\t\tif ids.is_empty():\n\t\t\twarm_item(item_id)")
-patch("scripts/loot/patch523_monster_drops.gd","var entry: Array = _current_item_entry(item_id)\n\t# The entry's","var mark:=Time.get_ticks_usec()\n\tvar entry: Array = _current_item_entry(item_id)\n\tsample_times[\"entry\"]=Time.get_ticks_usec()-mark\n\tmark=Time.get_ticks_usec()\n\t# The entry's")
-patch("scripts/loot/patch523_monster_drops.gd","entry[2][\"admission\"] = _current_host_condition_admission(entry[0])","entry[2][\"admission\"] = _current_host_condition_admission(entry[0])\n\t\tsample_times[\"admit\"]=Time.get_ticks_usec()-mark")
-patch("scripts/loot/patch523_monster_drops.gd","var detail: Variant = reader.call(\"describe\",item_id,false)","var tick:=Time.get_ticks_usec()\n\tvar detail: Variant = reader.call(\"describe\",item_id,false)\n\tsample_times[\"describe\"]=Time.get_ticks_usec()-tick\n\tsample_times[\"units\"]=[]\n\tif detail is Dictionary:\n\t\tfor ref: Dictionary in detail.get(\"typed_references\",[]):sample_times.units.append(ref.get(\"unit\",\"\"))")
-patch("tests/drop_idle_prewarm_main_test.gd","var reference: Dictionary = {}","print(\"PHASE reference\")\n\tvar reference: Dictionary = {}")
-patch("tests/drop_idle_prewarm_main_test.gd","var builds_before: int = DROPS.membership_builds","print(\"PHASE forced\")\n\tvar builds_before: int = DROPS.membership_builds")
-include("tests/benchmark_first_kill_drops.gd")
-patch("tests/benchmark_first_kill_drops.gd","var idle_hitch: Dictionary = {}","print(\"PHASE field\")\n\tvar idle_hitch: Dictionary = {}")
-cases=[('crossroads','tests/drop_idle_prewarm_main_test.gd',[]),('aden','tests/benchmark_first_kill_drops.gd',['--mode=direct','--land=4','--x=33267','--y=32414','--kinds=3','--idle=240','--phone=1']),('tower','tests/benchmark_first_kill_drops.gd',['--land=22792','--kinds=3','--idle=240','--phone=1'])]
-failures=[]
-for name,path,args in cases:
-    include(path)
-    print('PLAY start',name)
-    try:
-        lines=launch(name,['--script','res://'+path,'--','--source523-pack='+str(pack),'--pack='+str(pack/'ui')]+args)
-    except Exception as e:
-        failures.append(name)
-        continue
-    bucket='enter'
-    obs=defaultdict(list)
+
+include("tests/qa_class_selection.gd")
+action='tests/first_touch_pickup.gd'
+shutil.copyfile(here/'attack.txt',root/action)
+def play(name,extra):
+    lines=launch(name,['--script','res://'+action,'--','--source523-pack='+str(pack),'--pack='+str(pack/'ui'),'--mode=direct','--phone=1','--land=4','--x=33267','--y=32414']+extra)
+    v={}
     for line in lines:
-        if line.startswith('STEP '):obs[bucket].append(json.loads(line[5:]))
-        if line.startswith('PHASE '):bucket=line[6:]
-        if line.startswith(('DROP_IDLE_PREWARM_RESULT','FIRST_KILL')):print('PLAY case',name,line[:590])
-    for label,rows in obs.items():
-        print('PLAY stage',name,label,stats([x[0] for x in rows]))
-        print('PLAY sum us',name,label,{k:sum(r[-1].get(k,0) for r in rows) for k in ['entry','discovery','describe','admit']})
-        for x in sorted(rows,key=lambda x:-x[0])[:9]:print('PLAY slow',name,label,x)
-print('PLAY failed',failures)
-assert not failures
+        if line.startswith("ACTION "):
+            print("PLAY",name,line[:820])
+            if line.startswith(("ACTION outcome ","ACTION elapsed ")):v[line.split()[1]]=json.loads(line.split(' ',2)[2])
+        if line.startswith(('IDLE ','FRAMES ')):
+            k,val=line.split(' ',1)
+            v[k]=json.loads(val)
+            print('PLAY',name,k,stats(v[k]))
+    return v
+play("first",["--idle=40"])
