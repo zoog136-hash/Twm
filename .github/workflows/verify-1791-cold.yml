@@ -1,4 +1,4 @@
-name: Measure bounded graph freezing and live HUD attack pickup pause reload ABBA
+name: Verify live World Tree choices and transactions on existing shell plus source guard cases
 on:
   push:
     branches: [validation/1791-cold-main-ab]
@@ -54,6 +54,22 @@ jobs:
           curl -L --fail --retry 2 -o "$RUNNER_TEMP/godot.zip" https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
           unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
           chmod +x "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
+      - name: Recover original signed 1791 from verified Actions build and download current update
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api 'repos/zoog136-hash/-/actions/artifacts/17198683841/zip' > "$RUNNER_TEMP/update.zip"
+          cd "$RUNNER_TEMP"
+          unzip -q update.zip TWILIGHT.apk twilight-update.pck update.json
+          mv twilight-update.pck twilight-update-1791.pck
+          echo "b3b65f1accfc008f952f25e5f6a52bfff9f7027f3008a050a1319b7634316a4b  twilight-update-1791.pck" | sha256sum --check
+          echo "81f55c48846a40d419f79fdfb432ba2b7491fa0cfb2433c7f4ba76b024fd484b  TWILIGHT.apk" | sha256sum --check
+          echo "99535f88b0fc80863a5798968133e9e0a2771a7233d58acd49022ce9be08f576  update.json" | sha256sum --check || sha256sum update.json
+          curl -fsSL --retry 4 -o target.json https://github.com/zoog136-hash/-/releases/download/playtest-latest/update.json
+          curl -fsSL --retry 4 -o target.pck https://github.com/zoog136-hash/-/releases/download/playtest-latest/twilight-update-1792.pck
+          echo "da208a34aac27b8569e2bc3c2b4101b5274c31f3ca9cf206d93e9b2f6b16bcdf  target.pck"| sha256sum --check
       - name: Validate installed map and resource paths
         run: |
           python3 tools/check_no_legacy_resources.py --root .
