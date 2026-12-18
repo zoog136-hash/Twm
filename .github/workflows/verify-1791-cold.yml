@@ -1,4 +1,4 @@
-name: Preflight signed clients through PR 1877 merged Android preview without publishing
+name: Verify live public Android update from user download route for 989d2c24b3e6446cd35068492f03878f7e1acaf2
 on:
   push:
     branches: [validation/1791-cold-main-ab]
@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: zoog136-hash/-
-          ref: 951eaf8d5fc58bf5f88a82e733cd6a4321ab039e
+          ref: 989d2c24b3e6446cd35068492f03878f7e1acaf2
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -46,14 +46,10 @@ jobs:
           echo "da208a34aac27b8569e2bc3c2b4101b5274c31f3ca9cf206d93e9b2f6b16bcdf  interim/twilight-update.pck" | sha256sum --check
           mv interim/TWILIGHT.apk client1792.apk
           echo "a33f630791250c224865186cc3c018d666dad59860f87cef9075ade69f7e2dd1  client1792.apk" | sha256sum --check
-          gh api 'repos/zoog136-hash/-/actions/artifacts/17214042426/zip' > provisional.zip
-          unzip -q provisional.zip twilight-update.pck update.json TWILIGHT.apk
-          mv twilight-update.pck twilight-update-1793.pck
-          echo "020e3983f92bdc1f60457450748bad6593d25ad66136554f8bc00953fb5b9664  twilight-update-1793.pck" | sha256sum --check
-      - name: Verify preview client URL, download hash, APK line, signing certificate and startup pin
+      - name: Verify live client URL, download hash, APK line, signing certificate and startup pin
         shell: bash
         run: |
           set -euo pipefail
           python3 -u .review/tools/replay1791/public.py "$GITHUB_SHA_TARGET"
         env:
-          GITHUB_SHA_TARGET: 951eaf8d5fc58bf5f88a82e733cd6a4321ab039e
+          GITHUB_SHA_TARGET: 989d2c24b3e6446cd35068492f03878f7e1acaf2

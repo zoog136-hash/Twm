@@ -48,7 +48,7 @@ import hashlib
 base='https://github.com/zoog136-hash/-/releases/download/playtest-latest/'
 def fetch(name):
     dest=tmp/name
-    assert dest.is_file()
+    run('curl','-fsSL','--retry','4','--retry-all-errors','-H','Cache-Control: no-cache',base+name,'-o',dest)
     return dest
 feed=fetch('update.json')
 info=json.loads(feed.read_bytes())
