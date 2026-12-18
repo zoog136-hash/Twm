@@ -1,4 +1,4 @@
-name: Verify final single owner handoff, evidence, archive rejection and reversed first-kill timings
+name: Compare every fresh original condition, previously skipped exclusions, full membership, and bound roll groups
 on:
   push:
     branches: [validation/1791-cold-main-ab]
@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        trial: [freeze, fixed, build]
+        trial: [freeze, fixed]
     name: first-kill-${{ matrix.trial }}
     timeout-minutes: 90
     permissions:

@@ -152,6 +152,7 @@ func run() -> void:
 	DROPS.probing=false
 	print("MEASURE ",JSON.stringify(DROPS.marks))
 	print("SLOW ",JSON.stringify(slow))
+	var snapshots: Array=[]
 	var documents: Dictionary=DROPS._current_documents
 	if documents.has(str(npc_id)):
 		var doc: Dictionary=documents[str(npc_id)]
@@ -163,7 +164,13 @@ func run() -> void:
 		var hash_ctx:=HashingContext.new()
 		hash_ctx.start(HashingContext.HASH_SHA256)
 		hash_ctx.update(var_to_bytes([audit,doc._static_item_conditions,doc.raw_drop_rows]))
-		print("ACTION definitions ",JSON.stringify([audit.size(),hash_ctx.finish().hex_encode()]))
+		var raw_key: String=hash_ctx.finish().hex_encode()
+		print("ACTION cachekey ",JSON.stringify([audit.size(),raw_key]))
+		snapshots.append([doc,doc._static_item_conditions.duplicate(true),audit,raw_key])
+		for roll: Dictionary in DROPS._roll_memo.values():
+			if is_same(roll.document,doc):
+				snapshots.append(roll.groups)
+				break
 	var after:=Time.get_ticks_usec()
 	var follow: Array=[]
 	for idle: int in 240:
@@ -172,6 +179,31 @@ func run() -> void:
 		follow.append(Time.get_ticks_usec()-after)
 		after=Time.get_ticks_usec()
 	print("FOLLOW ",JSON.stringify(follow))
+	if snapshots.size()>=1:
+		var document: Dictionary=snapshots[0][0]
+		var conditions: Dictionary=snapshots[0][1]
+		var fresh: Dictionary={}
+		var live: Dictionary={}
+		var checks: Array=[]
+		var errors: Array=[]
+		for key: String in document.source_item_references:
+			var detail: Dictionary=document.source_item_references[key]
+			var walked:=DROPS._current_host_condition_admission(detail.duplicate(true))
+			fresh[key]=walked
+			var resident: Dictionary=conditions[key]
+			var ignored: bool=detail.get("excluded",false)
+			if not ignored:live[key]=resident
+			checks.append([key,ignored,resident.has("admission"),digest(resident.get("admission",{})).left(8),digest(walked).left(8)])
+			if not ignored and not resident.has("admission"):errors.append(["missing",key])
+			if resident.has("admission") and digest(resident.admission)!=digest(walked):errors.append(["different",key])
+		print("ACTION itemcheck ",JSON.stringify(checks))
+		print("ACTION mismatch ",JSON.stringify(errors))
+		var original_form: Dictionary=conditions.duplicate(false)
+		for key: String in document.source_item_references:
+			if document.source_item_references[key].get("excluded",false):original_form[key]={}
+		var original_digest:=digest([snapshots[0][2],original_form,document.raw_drop_rows])
+		print("ACTION coldkey ",JSON.stringify([original_digest,snapshots[0][3]]))
+		print("ACTION definitions ",JSON.stringify([digest(document.source_item_references),digest(document.item_definitions),digest(document.raw_drop_rows),digest(fresh),digest(live),digest(snapshots[1]) if snapshots.size()>1 else "missing_roll",original_digest,errors]))
 	var remaining: int=world.ground_loot.views.size()
 	var path_ok:=FileAccess.file_exists(world.save_path())
 	world._load_game(true)
@@ -182,6 +214,12 @@ func run() -> void:
 	print("ACTION elapsed ",JSON.stringify([enter_elapsed,hit,taken,saved,complete]))
 	print("FRAMES ",JSON.stringify(durations))
 	quit(0 if restored and path_ok and remaining==0 and not receipt.is_empty() and strikes>0 else 1)
+
+func digest(value: Variant) -> String:
+	var ctx:=HashingContext.new()
+	ctx.start(HashingContext.HASH_SHA256)
+	ctx.update(var_to_bytes(value))
+	return ctx.finish().hex_encode()
 
 var durations: Array=[]
 var previous: int

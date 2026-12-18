@@ -70,7 +70,7 @@ def stats(values):
     return [len(v),round(statistics.mean(v)/1000,2),round(statistics.median(v)/1000,2),round(v[math.ceil(len(v)*.95)-1]/1000,2),round(max(v)/1000,2),sum(x>16000 for x in v),sum(x>50000 for x in v)]
 
 include("tests/qa_class_selection.gd")
-if os.environ['TRIAL']=='freeze':
+if os.environ['TRIAL']=='audit':
     for path in changed:
         (root/path).parent.mkdir(exist_ok=True,parents=True)
         (root/path).write_bytes(git("show",refs["B"]+":"+path))
@@ -115,7 +115,7 @@ def play(name,extra):
         if line.startswith('GRAPH '):v['graphs'].append(line)
         if line.startswith("ACTION "):
             print("PLAY",name,line[:820])
-            if line.startswith(("ACTION outcome ","ACTION elapsed ","ACTION floor ","ACTION definitions ")):v[line.split()[1]]=json.loads(line.split(' ',2)[2])
+            if line.startswith(("ACTION outcome ","ACTION elapsed ","ACTION floor ","ACTION definitions ","ACTION cachekey ","ACTION itemcheck ")):v[line.split()[1]]=json.loads(line.split(' ',2)[2])
         if line.startswith(('IDLE ','FRAMES ','FOLLOW ')):
             k,val=line.split(' ',1)
             v[k]=json.loads(val)
@@ -195,6 +195,10 @@ for phase,npc,wait,order in schedule:
         v['TOTAL']=[v['elapsed'][0]]+v['IDLE']+v['FRAMES']+v['FOLLOW']
         v['PIPE']=v['FRAMES']+v['FOLLOW']
     selected={n:v for n,v in cases.items() if n[2:]=='_'+str(npc)+'_'+phase}
+    cache_digests={v['cachekey'][1] for v in selected.values()}
+    print("PLAY cache comparison",phase,len(cache_digests),sorted(cache_digests))
+    for v in selected.values():
+        assert v['definitions'][-1]==[] and 'missing_roll' not in v['definitions']
     for key in ['floor','outcome','definitions']:
         eq={str(v.get(key)) for v in selected.values()}
         print("PLAY equivalent",phase,npc,key,len(eq),list(eq)[:2])
