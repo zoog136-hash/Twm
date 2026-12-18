@@ -61,6 +61,7 @@ func run() -> void:
 	var waive: Array = world.ITEM523_TELEPORT_WAIVE.duplicate() + ["MinLevel", "LandCondition", "CompetitionDungeonLand"]
 	# --mode=cover (shown loading cover), direct (no cover: a travel scroll's
 	# content523_enter_land) or stay (no travel: the boot map's first kills).
+	DROPS.probing=true
 	var enter_us:=Time.get_ticks_usec()
 	var mode: String = arg("mode", "cover")
 	var entered: Variant = {}
@@ -140,8 +141,12 @@ func run() -> void:
 	var paid: int=world.gold
 	world._notification(Node.NOTIFICATION_APPLICATION_PAUSED)
 	var saved:=Time.get_ticks_usec()-click
+	var complete:=Time.get_ticks_usec()-enter_us
 	await frames(3)
 	process_frame.disconnect(sample)
+	for idle: int in 240:
+		world.hp=world.max_hp
+		await process_frame
 	var remaining: int=world.ground_loot.views.size()
 	var path_ok:=FileAccess.file_exists(world.save_path())
 	world._load_game(true)
@@ -149,7 +154,7 @@ func run() -> void:
 	for key: Variant in receipt:
 		if world.inventory.get(key,0)!=before.get(key,0)+receipt[key]:restored=false
 	print("ACTION outcome ",JSON.stringify([npc_id,strikes,on_floor,paid-gold,receipt,path_ok,remaining,restored]))
-	print("ACTION elapsed ",JSON.stringify([enter_elapsed,hit,taken,saved]))
+	print("ACTION elapsed ",JSON.stringify([enter_elapsed,hit,taken,saved,complete]))
 	print("FRAMES ",JSON.stringify(durations))
 	quit(0 if restored and path_ok and remaining==0 and not receipt.is_empty() and strikes>0 else 1)
 
