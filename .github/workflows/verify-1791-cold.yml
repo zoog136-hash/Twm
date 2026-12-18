@@ -1,12 +1,12 @@
-name: Touch at the first visible 359 spawn with 1794, the worker and the single walk in reverse order
+name: Measure safe-region rejection with real AUTO input, terrain reads and identical placed actors
 on:
   push:
     branches: [validation/1791-cold-main-ab]
 permissions:
   contents: read
 concurrency:
-  group: cold-1791-50293329275
-  cancel-in-progress: true
+  group: cold-1791-${{ github.run_id }}
+  cancel-in-progress: false
 jobs:
   review:
     if: github.repository == 'zoog136-hash/Twm' && github.ref == 'refs/heads/validation/1791-cold-main-ab'
@@ -14,8 +14,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        trial: [immediate]
-    name: first-kill-${{ matrix.trial }}
+        trial: [touch, later]
+    name: auto-pad-${{ matrix.trial }}
     timeout-minutes: 90
     permissions:
       contents: read
