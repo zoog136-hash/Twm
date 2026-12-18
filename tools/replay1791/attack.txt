@@ -80,6 +80,7 @@ func run() -> void:
 		world.hp = world.max_hp
 		await process_frame
 		idle_frames.append(Time.get_ticks_usec()-last)
+		if DROPS.GACHA_GRAPHS._pending.has("freeze"):break
 		last=Time.get_ticks_usec()
 	idle_hitch = window(["drop.", "spawn.", "pop."])
 	print("FIRST_KILL_IDLE ", JSON.stringify(idle_hitch))
@@ -109,6 +110,14 @@ func run() -> void:
 	target.hp=1
 	world._select_monster(target)
 	world.auto_attack_timer=0.0
+	var hit_fixture:=RandomNumberGenerator.new()
+	for n: int in range(1791,3791):
+		hit_fixture.seed=n
+		var start_rng: int=hit_fixture.state
+		if hit_fixture.randf()<0.005:
+			world.set_meta("test_roll",start_rng)
+			print("ACTION fixture ",JSON.stringify([n,idle_frames.size(),DROPS.GACHA_GRAPHS._pending.has("freeze")]))
+			break
 	world.rng.seed=int(arg("seed","1791"))
 	world._hunt_diamond_rng.seed=1791
 	world.deferred_save_enabled=true

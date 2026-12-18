@@ -1,6 +1,7 @@
-name: Offline validation standby for separate original-source replays
+name: Replay the same seeded physical hit on NPC 359 during original book graph preparation
 on:
-  workflow_dispatch:
+  push:
+    branches: [validation/1791-cold-main-ab]
 permissions:
   contents: read
 concurrency:
