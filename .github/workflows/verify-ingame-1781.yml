@@ -1,11 +1,11 @@
-name: Replay exact 1787 slot candidate through all four box entry paths
+name: Test ordinary HUD to Chat Settings and actual committed awards
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: private-ui-1787-16
+  group: private-ui-1787-17
   cancel-in-progress: false
 jobs:
   review:
