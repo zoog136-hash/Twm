@@ -1,4 +1,4 @@
-name: Compare first and next native draws to 1791 through the bag and retry buttons
+name: Validate card deal timeline, exact input instrumentation and original Core overrides
 on:
   push:
     branches: [validation/1791-cold-main-ab]
@@ -24,29 +24,6 @@ jobs:
         with:
           persist-credentials: false
           path: .review
-      - name: Read six pinned game parts and approved A2
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          fetch_part() {
-            local out="$RUNNER_TEMP/input-$3.zip"
-            for attempt in 1 2 3; do
-              if gh api "repos/zoog136-hash/twm/releases/assets/$1" -H 'Accept: application/octet-stream' > "$out" && echo "$2  $out" | sha256sum --check --status; then return 0; fi
-              sleep 10
-            done
-            return 1
-          }
-          fetch_part 866739898 e9bb9c743765f58898da6ee968865b0509b61ae07f1918e2edc9239574279347 1
-          fetch_part 866739892 2cf529c7b0bad8529a17ab3b49368707558f8fbfccbfd5206aa5355cb0d13083 2
-          fetch_part 866739900 bfdd46b56adc153706099719200f2adb10315ba12c668501c3ed1af38ec8826d 3
-          fetch_part 866739896 4043d1d363356e5d6112ba9ea400a7d1a277dfcf1aa87b7556cac72d74c072f8 4
-          fetch_part 866739903 e310914c9aba284b5250dcb9b9bdd1c70510c972ca13c5cfc4bc39956b5ae2a6 5
-          fetch_part 866753761 21e42d4b4afcc6413060ebe085ddb8d0a4ee9e1126c57433414fa9db9a05931e 6
-          fetch_part 868082578 aec16e19eafaca02e08ac4d261022074c46cf00e28feffe696469d0d52f7e1fe 7
-      - name: Check every private member before cold reads
-        run: python3 .review/tools/replay1791/game_inputs.py
       - name: Install pinned Godot
         shell: bash
         run: |
@@ -58,10 +35,27 @@ jobs:
         run: |
           python3 tools/check_no_legacy_resources.py --root .
           python3 tools/ci_core_map_pack.py --output "$RUNNER_TEMP/core-source-pack"
-      - name: Exercise independent game paths
-        env:
-          TWILIGHT_SOURCE_MAP_PACK: ${{ runner.temp }}/core-source-pack
-          PYTHONPATH: .review/tools/replay1791
+      - name: Run scalar equivalence, benchmark and parse the input probes
+        shell: bash
         run: |
-          set -eo pipefail
-          python3 -u .review/tools/replay1791/run.py 2>&1 | grep --line-buffered -E '^(PAIR_JOB |PLAY |Traceback|  File |ERROR:|SCRIPT ERROR:|[A-Za-z]+Error:|[[:space:]]+\^+)' | cut -c1-2500
+          set -euo pipefail
+          g="$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
+          export XDG_DATA_HOME="$RUNNER_TEMP/isolated/data" XDG_CONFIG_HOME="$RUNNER_TEMP/isolated/config" XDG_CACHE_HOME="$RUNNER_TEMP/isolated/cache"
+          python3 tools/ci_core.py --stage "$RUNNER_TEMP/staged" --prepare-only --godot "$g" --logs "$RUNNER_TEMP/logs"
+          for suite in shop card; do
+            sed -e '/^for suite,order/,$d' ".review/tools/replay1791/$suite.py" > "$RUNNER_TEMP/parse-$suite.py"
+            cp .review/tools/replay1791/*.txt "$RUNNER_TEMP"
+            cat >> "$RUNNER_TEMP/parse-$suite.py" <<'PY'
+          for tag in refs:
+              apply(tag)
+              for script in (shop,cards):
+                  lines=launch('check-'+tag+Path(script).name,['--check-only','--script','res://'+script])
+                  print('CHECK',script,tag,lines[:5])
+              if tag=='B':
+                  if 'cards' in suites:
+                      print(launch('timeline',['--script','res://tests/source_ui_timeline_selection_test.gd'])[-4:])
+                  else:
+                      print(launch('rules',['--script','res://tests/shop_original_rules523_main_test.gd'])[-4:])
+          PY
+            python3 -u "$RUNNER_TEMP/parse-$suite.py"
+          done
