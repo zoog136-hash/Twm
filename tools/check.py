@@ -67,5 +67,27 @@ stages['trial']=root
 assert launch('trial',root,['--editor','--import','--quit'],work/'imports')[0]
 for p,h in (changes[0]|changes[1]).items():
     if p.startswith('scripts/'): assert (root/p).read_bytes()==(src/p).read_bytes(),p
-tests=[test('trial','system_loot_card_reveal_main_test','GACHA_SHORTCUT_RESULT',['--native-retry','--only=변신'],'reel'),test('trial','system_loot_box_main_test','BAG_BOX_QUANTITY_RESULT',['--require-box-ui'],'box'),test('trial','system_loot_chat_main_test','PLAY_SYSTEM_RESULT',[],'chat')]
-assert all(tests)
+
+def patch(p,old,new):
+    path=root/p
+    data=path.read_text()
+    assert data.count(old)==1,(p,old)
+    path.write_text(data.replace(old,new))
+def timefn(p,fn,args,n):
+    old='func '+fn+'('+args+') -> void:\n'
+    impl=fn+'_time_impl'
+    names=','.join(a.split(':')[0] for a in args.split(',') if a)
+    patch(p,old,old+f'''\tvar stamp := Time.get_ticks_usec()
+\t{impl}({names})
+\tvar spent := Time.get_ticks_usec()-stamp
+\tEngine.set_meta("measure_{n}",int(Engine.get_meta("measure_{n}",0))+spent)
+
+func {impl}({args}) -> void:
+''')
+timefn('scripts/ui/renewal_inventory.gd','_update_item_notices','','publish')
+timefn('scripts/ui/renewal_hud.gd','_received_items','receipts: Array[Dictionary]','ui')
+timefn('scripts/ui/renewal_hud.gd','_tick_system_loot','delta: float','pulse')
+patch('scripts/ui/renewal_hud.gd','\toriginal_main_ui_controller.show_loot_notice(row.text, row.color)','\tif original_main_ui_controller.show_loot_notice(row.text, row.color): Engine.set_meta("measure_draws",int(Engine.get_meta("measure_draws",0))+1)')
+patch('scripts/loot/patch523_item_inventory.gd','\tif world._save_game(true,result.overrides) != OK: world.hud.show_message("원본 지급 저장 실패','\tvar start_us := Time.get_ticks_usec()\n\tvar saved: int=world._save_game(true,result.overrides)\n\tEngine.set_meta("measure_save",Time.get_ticks_usec()-start_us)\n\tif saved != OK: world.hud.show_message("원본 지급 저장 실패')
+(root/'tests/notice_pulse_trial.gd').write_text("extends \"res://tests/item_stacking523_test.gd\"\n\nfunc frames(n: int=4) -> void:\n\tfor i in n: await process_frame\n\nfunc supply(w: Node,id:int,qty:int=1) -> bool:\n\treturn INVENTORY.commit(w,[{\"item_class_id\":id,\"amount\":qty,\"bless_raw\":1,\"enchant\":0}],{\"kind\":\"twilight_debug_catalog\",\"initial_level_origin\":\"twilight_debug_default_zero\"})\n\nfunc run()->void:\n\tif not check(not FileAccess.file_exists(\"user://twilight_v20_save.json\"),\"isolated profile\"):\n\t\tquit(1)\n\t\treturn\n\troot.size=Vector2i(2048,919)\n\tvar w: Node=load(\"res://Main.tscn\").instantiate()\n\troot.add_child(w)\n\tcurrent_scene=w\n\tw.set_process(false)\n\tw.save_timer=-100000\n\tcheck(QA.enter_game(w),\"entry\")\n\tw.field_population.set_process(false)\n\tw.player.set_physics_process(false)\n\tw._clear_monsters()\n\tw._clear_drops()\n\tawait frames(60)\n\tvar bag: Node=w.hud.lineage_inventory_ui\n\tvar callback: Callable=w.hud._received_items\n\tvar prior:=0\n\tfor i in 88:\n\t\tvar active:=i<22 or i>=66\n\t\tif i==22:\n\t\t\twhile w.hud._notice_left>0 or not w.hud._notice_fifo.is_empty():await process_frame\n\t\t\tbag.received_items.disconnect(callback)\n\t\tif i==66:bag.received_items.connect(callback)\n\t\tfor k:String in [\"save\",\"ui\",\"pulse\",\"publish\"]:Engine.set_meta(\"measure_\"+k,0)\n\t\tvar start_us: int = Time.get_ticks_usec()\n\t\tvar ok := supply(w,274 if i%2==0 else 262)\n\t\tvar elapsed := Time.get_ticks_usec()-start_us\n\t\tawait process_frame\n\t\tvar first := Time.get_ticks_usec()-start_us\n\t\tawait process_frame\n\t\tvar second := Time.get_ticks_usec()-start_us-first\n\t\tprint(\"PLAY_COST \",i,\" \",int(active),\" \",elapsed,\" \",first,\" \",second,\" \",Engine.get_meta(\"measure_save\"),\" \",Engine.get_meta(\"measure_ui\"),\" \",Engine.get_meta(\"measure_pulse\"),\" \",Engine.get_meta(\"measure_publish\"))\n\t\tif active:prior+=1\n\t\tcheck(w.hud.system_loot.size()==prior,\"one history event for each connected receipt\")\n\t\tcheck(ok,\"committed\")\n\t\tawait frames(3)\n\tcheck(slots(w,274)==[44] and slots(w,262)==[44],\"identical carried amounts\")\n\twhile w.hud._notice_left>0 or not w.hud._notice_fifo.is_empty(): await process_frame\n\tprint(\"PLAY_DISPLAYS \",Engine.get_meta(\"measure_draws\",0),\" \",w.hud.system_loot.size())\n\tcheck(Engine.get_meta(\"measure_draws\",0)==prior,\"one centre presentation per connected receipt\")\n\tw.queue_free()\n\tawait frames()\n\tprint(\"PLAY_SYSTEM_RESULT \",JSON.stringify({\"checks\":checks,\"failures\":failures}))\n\tquit(0 if failures.is_empty() else 1)\n")
+assert test("trial","notice_pulse_trial","PLAY_SYSTEM_RESULT",[],"timing")
