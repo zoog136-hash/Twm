@@ -1,4 +1,4 @@
-name: Verify official 1794 PCK startup ZIP receipt and mandatory provenance
+name: Replay Playtest publish verification only on actual 1794 and 1792 artifacts
 on:
   push:
     branches: [validation/1791-cold-main-ab]
@@ -24,24 +24,40 @@ jobs:
         with:
           persist-credentials: false
           path: .review
-      - name: Read public PCK and original approved metadata
+      - name: Read the original unsealed OTA from the retained build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          gh api 'repos/zoog136-hash/-/actions/artifacts/17210721699/zip' > interim.zip
+          mkdir interim
+          unzip -q interim.zip twilight-update.pck update.json TWILIGHT.apk -d interim
+          echo "da208a34aac27b8569e2bc3c2b4101b5274c31f3ca9cf206d93e9b2f6b16bcdf  interim/twilight-update.pck" | sha256sum --check
+          echo "a33f630791250c224865186cc3c018d666dad59860f87cef9075ade69f7e2dd1  interim/TWILIGHT.apk" | sha256sum --check
+      - name: Check actual publish command with no release writes
         run: |
           set -euo pipefail
           python3 tools/check_no_legacy_resources.py --root .
+          git fetch --no-tags --depth=1 origin 0b3d986754a9564ae8b93a57a7f546a0ac248c9f
+          git fetch --no-tags --depth=1 origin 8c7d51b3d5d35920036863cd2f1304ff3c9b3ce0
+          git worktree add --detach "$RUNNER_TEMP/pr" 0b3d986754a9564ae8b93a57a7f546a0ac248c9f
+          git worktree add --detach "$RUNNER_TEMP/interim/check" 8c7d51b3d5d35920036863cd2f1304ff3c9b3ce0
+          (cd "$RUNNER_TEMP/pr/tools/android" && python3 -m unittest test_update_pack test_startup_ota test_published_startup -v)
           base="https://github.com/zoog136-hash/-/releases/download/playtest-latest"
           curl -fsSL --retry 4 "$base/update.json" -o "$RUNNER_TEMP/update.json"
           curl -fsSL --retry 4 "$base/twilight-update-1794.pck" -o "$RUNNER_TEMP/live.pck"
+          curl -fsSL --retry 4 "$base/TWILIGHT.apk" -o "$RUNNER_TEMP/live.apk"
           echo "cd64183dee7a802b9ca230a01bdde304d327d9a3b474dcb282bf531dcd1221e1  $RUNNER_TEMP/live.pck" | sha256sum --check
-          python3 tools/android/replay_published_startup.py verify-publication --update "$RUNNER_TEMP/live.pck" --feed "$RUNNER_TEMP/update.json" --commit "$(git rev-parse HEAD)" --base-url "$base"
-          PYTHONPATH=tools/android:tools/boot python3 - <<'PY'
-          from pathlib import Path
-          import json, os, startup_ota as ota, replay_published_startup as replay
-          final=ota.read_pack(Path(os.environ["RUNNER_TEMP"])/"live.pck",capture=replay.capture)
-          proof=json.loads(final.metadata[ota.PROOF])
-          pin=json.loads(final.metadata[ota.SEED])
-          print("APPROVED",ota.digest(final.metadata[ota.SEED]))
-          for source, indexes in proof["sources"].items():
-              rows={name:[index,row['previous_key'],row['bytes'],row['sha256']] for index, entries in indexes.items() for name,row in entries.items() if name in replay.REQUIRED}
-              assert len(rows)==9 and pin["archives"][0]["archive_sha256"]=="3e4854956d65a80da918e00d7d2c964824abbf9fd8f3b82c802d1a8f35233a92"
-              print("APPROVED",source,len(rows),ota.digest(ota.encode(rows)))
-          PY
+          echo "941cb707574c4df2bedb035dac9bced746705f762b9fbf80a95146f4f6e6ab1e  $RUNNER_TEMP/live.apk" | sha256sum --check
+          check="$RUNNER_TEMP/pr/tools/android/replay_published_startup.py"
+          python3 "$check" --root "$GITHUB_WORKSPACE" verify-publication --update "$RUNNER_TEMP/live.pck" --feed "$RUNNER_TEMP/update.json" --commit "$(git rev-parse HEAD)" --base-url "$base" --apk "$RUNNER_TEMP/live.apk"
+          cd "$RUNNER_TEMP/interim"
+          jq '.sealed=true' update.json > forged.json
+          opts=(--update twilight-update.pck --commit "8c7d51b3d5d35920036863cd2f1304ff3c9b3ce0" --base-url "$base" --apk TWILIGHT.apk)
+          python3 "$check" --root check verify-unsealed --feed update.json "${opts[@]}"
+          for f in update.json forged.json; do
+            if python3 "$check" --root check verify-publication --feed "$f" "${opts[@]}" > result 2>&1; then echo 'Unsafe'; exit 1; fi
+            grep -E "checkout does not match the reviewed startup handoff|missing its reviewed startup approval" result
+            echo "REFUSED 1792 $f"
+          done
