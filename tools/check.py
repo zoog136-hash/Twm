@@ -1,139 +1,162 @@
-import subprocess, os, sys, json, hashlib, traceback, shutil
 from pathlib import Path
-from replay_523 import stage, engine, stages, work, temp, pack, pinned, launch, cli
-pinned['base']='af9edfb06b23f864bfa20a735cba6d40760d2637'
-
-def test(tag,case,marker,args=None,alias=None):
-    root=stages[tag]
-    name=alias or case
-    if args is None:args=json.loads(Path('tools/ci_source523_pack_checks.json').read_bytes())['checks'].get(case,{}).get('args',[])
-    path=root/'tests'/(case+'.gd')
-    if not path.exists():shutil.copyfile(work/(tag+'-ref')/'tests'/(case+'.gd'),path)
-    from re import findall
-    todo=[path]
-    while todo:
-        f=todo.pop()
-        for rel in findall(r'res://(tests/[A-Za-z_0-9/]+\.gd)',f.read_text()):
-            other=root/rel
-            src=work/(tag+'-ref')/rel
-            if not other.exists() and src.is_file():
-                other.parent.mkdir(exist_ok=True,parents=True)
-                shutil.copyfile(src,other)
-                todo.append(other)
-    ok,lines=launch(name,root,cli(case)+args,work/('session-'+tag+'-'+name))
-    good=False
-    if not ok:print("PLAY exit",case,[s[:210] for s in lines if "ERROR" in s][:5],flush=True)
-    trace=[line for line in lines if line.startswith(('PLAY_DEAL ','PLAY_SAVED ','PLAY_OUTCOME '))]
-    print('PLAY digest',tag,name,len(trace),hashlib.sha256(str(trace).encode()).hexdigest())
-    for line in lines:
-        if line.startswith(marker) and 'skip_reason' not in line:
-            good=True
-            if marker.startswith("AUTO_HUNT_PROFILE"):
-                import json as js
-                report=js.loads(line.split(" ",1)[1]).get("report",{})
-                print("PLAY hunt",tag,str(report)[:720],list(report.keys()),flush=True)
-        if line.startswith((marker,'PLAY_CARD ','PLAY_SETTLED ','PLAY_OPEN ','PLAY_SAVED ','ERROR:','SCRIPT ERROR')) or '_FAIL' in line:
-            print('PLAY',tag,name,line[:950],flush=True)
-    print('PLAY result',tag,name,good,ok,flush=True)
-    return good and ok
-
-
-def measure(key):
-    root=stages[key]
-    src=Path('tests/card_gacha_fusion_shortcut_main_test.gd').read_text()
-    src=src.replace('await frames(20)\n\tworld.hud.card_fusion_requested','await frames(20)\n\tseed(1781)\n\tworld.hud.card_fusion_requested')
-    src=src.replace('else:await tap(point)','else:await tap_probe(point,category+"-1")').replace('await tap(again)\n\t\t\tawait tap(again)','await tap_probe(again,category+"-2")\n\t\t\tawait tap(again)').replace('await tap(again)\n\t\tawait frames(12)','await tap_probe(again,category+"-3")\n\t\tawait frames(12)')
-    src=src.replace('seed(1781)','seed(1781)\n\tworld.source_shop.inventory_tickets.random.seed=1781\n\tprobe_world=world')
-    src=src.replace('print("BAG_LAST "', 'print("PLAY_SAVED ",category," ",world.source_shop.inventory_tickets.random.state," ",int(world.inventory.get("다이아",0))-diamond)\n\t\tprint("BAG_LAST "')
-    src=src.replace('await settled(window)','await observed_settle(window)')
-    src=src.replace("await tap(open_point)","await open_probe(open_point)").replace('await tap(window_point(window,"Nd_ButtonSet/Btn_Open"))','await open_probe(window_point(window,"Nd_ButtonSet/Btn_Open"))')
-    src+="""
-func open_probe(at: Vector2) -> void:
-    touch(at,true)
-    await process_frame
-    var at55:=Time.get_ticks_usec()
-    touch(at,false)
-    var release55:=Time.get_ticks_usec()-at55
-    await process_frame
-    print("PLAY_OPEN ",label_1781," ",release55," ",Time.get_ticks_usec()-at55)
-    await frames(5)
-var label_1781: String
-var stamp_1781: int
-var began_1781: int
-var samples_1781: Array=[]
-func observe_frame() -> void:
-    var instant:=Time.get_ticks_usec()
-    samples_1781.append(instant-stamp_1781)
-    stamp_1781=instant
-func observed_settle(window: RefCounted) -> bool:
-    var settled_ok:=await settled(window)
-    if process_frame.is_connected(observe_frame):process_frame.disconnect(observe_frame)
-    var elapsed:=Time.get_ticks_usec()-began_1781
-    var visible: bool=window.is_open() and window._scene.is_visible_in_tree() and window.page_open() and window._pending_faces.is_empty()
-    var n:=samples_1781.size()
-    if n>0:
-        samples_1781.sort()
-        print("PLAY_SETTLED ",label_1781," ",JSON.stringify({"visible":visible,"done":settled_ok,"duration":elapsed,"n":n,"p95":samples_1781[ceili(n*0.95)-1],"max":samples_1781[-1],"gt16":samples_1781.filter(func(a):return a>16000).size(),"gt50":samples_1781.filter(func(a):return a>50000).size()}))
-    var state: Dictionary=probe_world.hud.character_state
-    var check_state: Array=[probe_world.card_collections.totals,probe_world.card_collections._completed]
-    for field: String in ["str","dex","max_hp","max_mp","attack","defense","level","inventory_weight","carried_points","gold","card_collection_bonuses"]:check_state.append(state.get(field))
-    print("PLAY_OUTCOME ",label_1781," ",JSON.stringify(check_state).sha256_text().left(24))
-    return settled_ok and visible
-
-var probe_world: Node
-const PROBE=preload("res://scripts/boot/frame_hitch_log.gd")
-func tap_probe(at: Vector2, label: String) -> void:
-    PROBE._details.clear()
-    samples_1781.clear()
-    stamp_1781=Time.get_ticks_usec()
-    began_1781=stamp_1781
-    label_1781=label
-    process_frame.connect(observe_frame)
-    var t:=Time.get_ticks_usec()
-    var spans: Array=[]
-    touch(at,true)
-    await process_frame
-    spans.append(Time.get_ticks_usec()-t)
-    t=Time.get_ticks_usec()
-    touch(at,false)
-    var up:=Time.get_ticks_usec()-t
-    var stats: Dictionary=PROBE._details.duplicate(true)
-    for ix: int in 6:
-        await process_frame
-        spans.append(Time.get_ticks_usec()-t)
-        t=Time.get_ticks_usec()
-        if ix==0 and not stats.has("card.ticket_reveal_setup") and not stats.has("ui.window_configure"):stats=PROBE._details.duplicate(true)
-    print("PLAY_RELEASE ",label," ",up," ",Engine.max_fps)
-    var summary: Dictionary={}
-    for k: String in stats:
-        if k.begins_with("ui.window_") or k in ["card.ticket_reveal_setup","card.skill_reveal_setup","card.ticket_hud_publish"]:
-            summary[k.get_slice(".",1)]=stats[k].slice(0,2)
-    var view: RefCounted=probe_world.hud.original_main_ui_controller.feature_window("card_gacha_result")
-    if view!=null and view.is_open():
-        var ids: Array=[]
-        for card: Dictionary in view.results:ids.append(str(card.get("id",card.get("name",""))))
-        print("PLAY_DEAL ",label," ",ids.size()," ",str(ids).sha256_text().left(16)," ",probe_world.source_shop.inventory_tickets.random.state)
-    print("PLAY_CARD ",label," ",spans," ",JSON.stringify(summary))
-""".replace("    ","\t")
-    (root/'tests/ticket_1781.gd').write_text(src)
-    return test(key,"ticket_1781","GACHA_SHORTCUT_RESULT",["--retry-pack","--native-retry","--quick"])
-
-stage("base")
-edits=[["func _fill(root: Node2D, out: Dictionary) -> Dictionary:","# Keep the same ordered bindings and full projection chains. All lookups for\n# one result (including its reel and outline) start at that authored cell.\n# Do not retain node references or share a page between deals.\nvar _cell_bindings: Dictionary={}\n\nfunc _index_cells(out: Dictionary, node: String) -> void:\n\t_cell_bindings.clear()\n\tif out.size()<2 or page_cells().size()<2:return\n\tvar prefix: String=\"/\"+node+\"/Card_\"\n\tfor path: String in out:\n\t\tvar start: int=path.find(prefix)\n\t\tif start<0:continue\n\t\tvar end: int=path.find(\"/\",start+prefix.length())\n\t\tvar cell: String=path.substr(start+1) if end<0 else path.substr(start+1,end-start-1)\n\t\tif not _cell_bindings.has(cell):_cell_bindings[cell]={}\n\t\t_cell_bindings[cell][path]=out[path]\n\nfunc _fill(root: Node2D, out: Dictionary) -> Dictionary:"],["\tvar pictures: int=0","\t_index_cells(out,node)\n\tvar pictures: int=0"],["\t\tshown+=1","\t\tvar bindings: Dictionary=_cell_bindings.get(cell,out)\n\t\tshown+=1"],["GradeFx.project(self,root,out,cell)","GradeFx.project(self,root,bindings,cell)"],["_show_skill_face(root,out,cell,card,false)","_show_skill_face(root,bindings,cell,card,false)"],["GradeFx.prepare_face(self,root,out,cell,card,is_opened(result_index))","GradeFx.prepare_face(self,root,bindings,cell,card,is_opened(result_index))"],["_reveal(root,out,cell,card)","_reveal(root,bindings,cell,card)"],["_show_back(root,out,cell,str(card.get(\"category\",category)))","_show_back(root,bindings,cell,str(card.get(\"category\",category)))"],["\tvar nested: Node2D=GradeFx.project(self,_scene,_out,cell)\n\tif not is_instance_valid(nested):return {\"lit\":false}\n\tvar scene: Node2D=_scene\n\tvar out: Dictionary=_out","\tvar out: Dictionary=_cell_bindings.get(cell,_out)\n\tvar nested: Node2D=GradeFx.project(self,_scene,out,cell)\n\tif not is_instance_valid(nested):return {\"lit\":false}\n\tvar scene: Node2D=_scene"],["\t\t\tvar settled: Callable = _settle_face","\t\t\tvar bindings: Dictionary=_cell_bindings.get(cell,_out)\n\t\t\tvar settled: Callable = _settle_face"],["_play_card_effect(reveal_effect, _scene, _out, cell","_play_card_effect(reveal_effect, _scene, bindings, cell"],["GradeFx.start_reel(self,_scene,_out,cell)","GradeFx.start_reel(self,_scene,bindings,cell)"],["_reveal(_scene,_out,cell,card)","_reveal(_scene,_cell_bindings.get(cell,_out),cell,card)"],["\t_pending_faces.clear()\n\tsuper.close()","\t_pending_faces.clear()\n\t_cell_bindings.clear()\n\tsuper.close()"]]
-def modify(key):
-    path=stages[key]/'scripts/ui/original_ui/source_main_card_gacha_window.gd'
-    code=path.read_text()
-    assert Path('scripts/ui/original_ui/source_main_card_gacha_window.gd').read_text()==code
-    for a,b in edits:
-        assert a in code
-        code=code.replace(a,b,1)
-    path.write_text(code)
-    print('PLAY TRIAL_SHA',subprocess.check_output(['git','hash-object',path],text=True).strip())
-pinned['trial']=pinned['base']
-stage("trial")
-modify("trial")
-for key in ("base","trial"):
-    assert measure(key)
-for name,order in [('second',('trial','base')),('third',('base','trial'))]:
-    for key in order:assert test(key,"ticket_1781","GACHA_SHORTCUT_RESULT",["--retry-pack","--native-retry","--quick"],name)
-assert test("trial","card_gacha_fusion_shortcut_main_test","GACHA_SHORTCUT_RESULT",["--retry-pack","--native-retry","--block-retry","--detail"],'failure')
+from collections import Counter
+import json, os, sys, re, subprocess, zipfile
+root=Path.cwd()
+sys.path[:0]=[str(root/'tools/android'),str(root/'tools/boot')]
+import published_startup as publish
+import replay_published_startup as replay
+import startup_ota as ota
+import prepare_private_startup as prep
+from build_startup_bakes import REQUIRED
+tmp=Path(os.environ['RUNNER_TEMP'])
+work=tmp/'proof'
+work.mkdir()
+source=tmp/'source523'
+bundle=tmp/'archive'
+pin=bundle/'source523_seed.json'
+engine=str(tmp/'Godot_v4.7.2-stable_linux.x86_64')
+version=subprocess.check_output([engine,'--version'],text=True).strip()
+commit="1c6c6a145a978a125175c719764498d87d1a77f8"
+assert subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()==commit
+def note(*v):
+    print('REVIEW',*v,flush=True)
+def run(*args,**kw):
+    subprocess.run(args,timeout=1800,check=True,**kw)
+def stamp(code):
+    p=root/'export_presets.cfg'
+    text=re.sub(r'^version/code=.*$',f'version/code={code}',p.read_text(),flags=re.M)
+    p.write_text(re.sub(r'^version/name=.*$',f'version/name="523.{code}"',text,flags=re.M))
+    g=root/'project.godot'
+    text=re.sub(r'^config/version=.*\n','',g.read_text(),flags=re.M)
+    g.write_text(text.replace('[application]\n',f'[application]\nconfig/version="523.{code}"\n',1))
+    run('python3','tools/android/update_pack.py','build-info','--version-code',str(code),'--version-name',f'523.{code}','--commit',commit,'--godot-version',version)
+def shell(path):
+    tools=Path(os.environ['ANDROID_HOME'])/'build-tools/36.0.0'
+    cert=subprocess.check_output([tools/'apksigner','verify','--print-certs',path],text=True)
+    digest=re.findall(r'Signer #\d+ certificate SHA-256 digest: ([0-9a-f]{64})',cert)
+    assert len(digest)==1
+    run(tools/'zipalign','-c','-P','16','4',path)
+    dest=work/path.stem
+    dest.mkdir()
+    run('unzip','-q',path,'assets/*','-d',dest)
+    runtime=dest/'shell.pck'
+    run(engine,'--headless','--path',root,'--script','tools/android/pack_shell.gd','--',dest/'assets',runtime)
+    receipt=publish.read_apk_receipt(path,ota.sha256(path),ota.read_pack(runtime))
+    note('signed',path.name,ota.sha256(path),digest,ota.sha256(runtime))
+    return runtime,digest,receipt
+previous=tmp/'twilight-update-1789.pck'
+feed=tmp/'update.json'
+official=ota.official_identity(feed,previous)
+assert official['commit']=='1c6c6a145a978a125175c719764498d87d1a77f8' and official['version_code']==1789 and official['pck_sha256']=='bc1a36e36b5332e9dad93f7966b9ca18830eec5159f97093d28d762d962641ca'
+pub=ota.read_pack(previous,capture=replay.capture)
+src=json.loads(pin.read_bytes())['source']
+assert set(publish.selection_bindings(source).values())=={src}
+old,signer,oldpin=shell(tmp/'TWILIGHT.apk')
+assert ota.pack_build(ota.read_pack(old))==ota.pack_build(pub) and json.loads(oldpin)==dict(json.loads(pin.read_bytes()),release_tag='startup-523.1779')
+checked=replay.ticket_from(root)
+rows=next(iter(checked['proof']['sources'][src].values()))
+assert len(rows)==445 and REQUIRED<=rows.keys() and checked['pin']==json.loads(oldpin)
+note('official',official['commit'],official['pck_sha256'],len(rows))
+import build_startup_bakes as bake
+import build_startup_bake_reuse as reuse
+import argparse, shutil, hashlib
+prior_pin, indexes=publish.published_archives(pin.read_bytes(),bundle,'startup-523.1779')
+assert json.loads(prior_pin)==json.loads(oldpin)
+prior_index,previous_files=next(iter(indexes.items()))
+assert len(indexes)==1 and len(previous_files)==445
+assert all(meta['key']==rows[k]['previous_key'] and meta['sha256']==rows[k]['sha256'] for k,meta in previous_files.items())
+patch="af9edfb06b23f864bfa20a735cba6d40760d2637"
+run('git','fetch','--depth=2','--no-tags','--filter=blob:none','origin',patch)
+assert subprocess.check_output(['git','rev-parse',patch+'^'],text=True).strip()==commit
+run('git','checkout','--detach',patch)
+commit=patch
+assert subprocess.check_output(['git','rev-parse','HEAD^{tree}'],text=True).strip()=='e5e79a99655c5c46379f9c0fb36b8577187fe6af'
+note('approved tree',commit)
+assert replay.prepare(root,checked)=='ordinary'
+(root/replay.PRODUCER_IMPORT).write_bytes(pub.metadata[replay.PRODUCER_IMPORT])
+run(engine,'--headless','--editor','--path',root,'--import')
+translations=['data/lineagem_base508/monster_full/monster_missing_members.'+ext+'.translation' for ext in ('bytes','name','crc32')]
+run('git','restore','--worktree','--',*translations)
+stamp(1790)
+candidate=work/'local-only.pck'
+ota.export_godot(root,engine,candidate,ordinary=True)
+new=ota.read_pack(candidate,capture=replay.capture)
+assert ota.is_plain_seed(new) and replay.apk_line(root,candidate)=='same'
+assert ota.pack_build(new)['compat_key']==official['compat_key'] and ota.pack_build(new)['commit']==commit
+note('same apk',pub.metadata[ota.PIN]==new.metadata[ota.PIN], 'producer import equal',pub.metadata[replay.PRODUCER_IMPORT]==new.metadata[replay.PRODUCER_IMPORT])
+clean=work/'clean'
+prep.stage_selection(source,clean)
+(clean/'startup_bakes').rename(work/'prior-index')
+assert prep.installed_selection(source)==prep.installed_selection(clean)
+independent=work/'independent'
+independent.mkdir()
+args=argparse.Namespace(godot=engine,previous_pack=old,candidate_pack=candidate,source523_pack=clean,timeout=1550)
+cache,eng,first=ota.compile_startup_cache(args,new,src,independent,prepare_all=True)
+fresh=reuse.read_verified_cache(cache,only=set(previous_files),required=REQUIRED)
+assert fresh.keys()==previous_files.keys(), sorted(set(previous_files)-fresh.keys())
+expected={'equipment_rules','equipment_rules_catalog_records','world_initial_item_weights'}
+changed={k for k in fresh if fresh[k]['sha256']!=previous_files[k]['sha256'] or fresh[k]['bytes']!=previous_files[k]['bytes']}
+keys={k for k in fresh if fresh[k]['key']!=previous_files[k]['key']}
+note('independent',len(fresh),first,'changed',len(changed),sorted(changed)[:40],'keys',len(keys),sorted(keys)[:40])
+assert changed == expected|{'equipment_rules_cold'}
+assert len(changed)<40 and changed<=keys
+delta_dir=work/'delta'
+delta_dir.mkdir()
+delta_entries=bake.collect(cache,only=changed)
+delta=delta_dir/'ticket-changes.zip'
+dp=bake.write_archive(delta,delta_entries)
+bake.check_crc(delta)
+di,den=reuse.read_pinned_archive(delta,dp)
+assert den=={k:fresh[k] for k in changed}
+note('delta zip',dp)
+manifest=ota.encode(dict(input_sha256=ota.sha256(bundle/'twilight523-startup-01.zip'),changes=dp,keys={k:fresh[k]['key'] for k in sorted(keys-changed)}))
+note('reconstruction metadata',len(manifest),ota.digest(manifest))
+def unpack_exact(archive,pinrow,target):
+    _,metas=reuse.read_pinned_archive(archive,pinrow)
+    with zipfile.ZipFile(archive) as z:
+        assert z.testzip() is None
+        members=set(z.namelist())
+        assert len(members)==len(z.infolist())
+        members.remove(bake.INDEX)
+        for name,row in metas.items():
+            assert re.fullmatch('[a-zA-Z_0-9]+',name)
+            out=target/(name+'.bin')
+            with out.open('xb') as stream:
+                for n in range((row.get('stored_bytes',row['bytes'])+bake.CHUNK-1)//bake.CHUNK):
+                    part='data/'+name+'/'+str(n)
+                    members.remove(part)
+                    stream.write(z.read(part))
+            assert ota.sha256(out)==row.get('stored_sha256',row['sha256']) and out.stat().st_size==row.get('stored_bytes',row['bytes'])
+    assert not members
+    return metas
+original=work/'original'
+original.mkdir()
+prev=unpack_exact(bundle/'twilight523-startup-01.zip',json.loads(oldpin)['archives'][0],original)
+again=unpack_exact(delta,dp,delta_dir)
+combined={}
+for k in sorted(previous_files):
+    if k in again:
+        row,path=again[k],delta_dir/(k+'.bin')
+    else:
+        row,path=prev[k].copy(),original/(k+'.bin')
+        row['key']=json.loads(manifest)['keys'].get(k,row['key'])
+    assert all(row[x]==fresh[k][x] for x in ['key','bytes','sha256'])
+    combined[k]=(row,path)
+private=work/'reconstructed'
+private.mkdir()
+parts=bake.write_shards(private,combined)
+assert len(parts)==1
+archive=private/'twilight523-startup-01.zip'
+newpin=private/'source523_seed.json'
+newpin.write_bytes(ota.encode(dict(schema=bake.BUILD_SCHEMA,source=src,archives=parts)))
+approved=reuse.approved_indexes(newpin.read_bytes(),src)
+actual,files=reuse.read_pinned_archive(archive,parts[0])
+assert approved=={actual} and actual!=prior_index and set(files)==set(previous_files)
+attest=publish.selection_proof({actual:files},fresh)
+assert set(attest[actual])==set(files)
+note('reconstructed',len(files),parts[0],ota.sha256(newpin),'raw same',sum('encoding' not in x for x in files.values()))
+assert ota.sha256(archive)=='3e4854956d65a80da918e00d7d2c964824abbf9fd8f3b82c802d1a8f35233a92' and archive.stat().st_size==93073044
+assert ota.sha256(newpin)=='f2ac9c33c3d3a106596abda3680e565e7e685d15ae49b6084081fccdacdece26'
+assert actual=='ab0fc63ba3bbbd0d128c103bcbb2422cb604d956bdc116f35e9b1825f79650d8'
+assert len(REQUIRED)==9 and all(fresh[k]['key']==files[k]['key'] and fresh[k]['sha256']==files[k]['sha256'] for k in REQUIRED)
+note('verified exact approved ZIP and all nine independently compiled models')
