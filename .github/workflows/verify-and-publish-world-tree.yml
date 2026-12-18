@@ -1,0 +1,63 @@
+name: Publish the approved World Tree ZIP and verify anonymous retrieval
+on:
+  push:
+    branches: [validation/world-tree-startup-487434252]
+    paths: ['.github/workflows/verify-and-publish-world-tree.yml']
+permissions: {}
+concurrency:
+  group: world-tree-487434252
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository_id == '1457780358' && github.repository == 'zoog136-hash/Twm' && github.ref == 'refs/heads/validation/world-tree-startup-487434252' && github.event.created == true
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Confirm the sole original asset and publish only draft 487434252
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          repo=repos/zoog136-hash/Twm
+          release="$repo/releases/487434252"
+          hash=3e4854956d65a80da918e00d7d2c964824abbf9fd8f3b82c802d1a8f35233a92
+          gh api "$repo" | jq -e '.id==1457780358 and .visibility=="public" and .private==false'
+          check_release() {
+            jq -e --arg hash "$hash" --argjson draft "$1" '
+              .id==487434252 and .tag_name=="startup-523.1790" and
+              .target_commitish=="bfaf1dabfb2437cea1e21aa7eeff11c06aca44cf" and .draft==$draft and .prerelease==false and
+              .name=="523.1790 startup data - World Tree" and
+              .body==("Use after the World Tree OTA is active. Keep existing game packs and saves. SHA256 "+$hash) and
+              (.assets|length)==1 and
+              (.assets[0]|.id==899581949 and .name=="twilight523-startup-01.zip" and .state=="uploaded" and
+                .size==93073044 and .digest==("sha256:"+$hash))' "$2"
+          }
+          gh api "$release" > initial.json
+          check_release true initial.json
+          gh api "$repo/releases/assets/899581949" -H 'Accept: application/octet-stream' > approved.zip
+          test "$(stat -c %s approved.zip)" = 93073044
+          echo "$hash  approved.zip" | sha256sum --check
+          gh api "$release/assets?per_page=100" | jq -e 'length==1 and .[0].id==899581949'
+          gh api "$release" > recheck.json
+          check_release true recheck.json
+          test "$(jq -r .updated_at initial.json)" = "$(jq -r .updated_at recheck.json)"
+          gh api -X PATCH "$release" -F draft=false -f make_latest=false > result.json
+          jq '{id,tag_name,draft,published_at,html_url,assets:[.assets[]|{id,name,size,digest,browser_download_url}]}' result.json
+          check_release false result.json
+      - name: Verify public download without a token or cookies
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          direct='https://github.com/zoog136-hash/Twm/releases/download/startup-523.1790/twilight523-startup-01.zip'
+          test "$(jq -r '.assets[0].browser_download_url' result.json)" = "$direct"
+          env -i PATH="$PATH" curl -q --silent --show-error --fail --location --proto '=https' --proto-redir '=https' --retry 5 --retry-all-errors --retry-delay 5 --output public.zip --write-out 'ANONYMOUS HTTP %{http_code} bytes=%{size_download}\n' "$direct"
+          test "$(stat -c %s public.zip)" = 93073044
+          echo "3e4854956d65a80da918e00d7d2c964824abbf9fd8f3b82c802d1a8f35233a92  public.zip" | sha256sum --check
+          cmp approved.zip public.zip
+          sha256sum public.zip
+          echo "VERIFIED release=487434252 asset=899581949 $direct"
