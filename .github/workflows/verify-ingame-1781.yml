@@ -1,11 +1,11 @@
-name: Compare bounded reuse at World release against 1789 before and after real field deaths
+name: Verify the exact drop release branch with actual Aden membership, resets and receipts
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: private-stage-1787-39
+  group: private-stage-1787-40
   cancel-in-progress: false
 jobs:
   review:

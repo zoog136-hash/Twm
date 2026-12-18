@@ -45,7 +45,7 @@ def test(tag,case,marker,args=None,alias=None):
 
 
 
-pinned['trial']='1c6c6a145a978a125175c719764498d87d1a77f8'
+pinned['trial']='86bc8d1df2646c167c9247dbe293b614b237d114'
 stage('trial')
 root=stages['trial']
 
@@ -72,12 +72,19 @@ def bench(tag):
 	print("PLAY_TIMES ''')
     (project/'tests/drops_live.gd').write_text(script)
 
-order=[["before","released"],["after","released"],["after","race"],["before","race"],["before","steady"],["after","steady"]]
+order=[["after","steady"],["before","steady"],["before","race"],["after","race"]]
 source=work/'trial-ref'
 original=(root/'scripts/world.gd').read_text()
-(root/'scripts/resources/current523_field_release.gd').write_text("extends RefCounted\n## Runtime-only release policy at the World -> play boundary. The drop reader\n## uses these joins for both idle preparation and death. Keep only compact\n## indexes the same reader already admitted. Never request a table or retain\n## rows, file contents, source documents, outcomes or RNG here.\nconst Rows = preload(\"res://scripts/resources/current523_definition_rows.gd\")\nconst LIMIT_BYTES := 6400 * 1024\nconst JOIN_KEYS := [\n\t\"DescData_Korean:ID\", \"NpcItemDropView:NpcClassID\",\n\t\"ItemClass:ID\", \"ItemBonus:ItemClassID\", \"ItemEquipSlot:ItemClassID\", \"ItemClassLimit:ItemClassID\",\n]\n\nstatic func release() -> Dictionary:\n\tvar kept := {}\n\tvar used := 0\n\t# release_caches replaces the relation map, while preserving the open\n\t# archive and its generation. Keep the reader's own objects by reference\n\t# through this synchronous call only. Its reset still clears every index.\n\tvar generation := Rows.cache_generation()\n\tfor key: String in JOIN_KEYS:\n\t\tvar index: Dictionary = Rows._relations.get(key,{})\n\t\tif not index.get(\"keys\") is PackedInt64Array or not index.get(\"starts\") is PackedInt32Array or not index.get(\"rows\") is PackedInt32Array: continue\n\t\tvar size_bytes: int = index.keys.size()*8 + (index.starts.size()+index.rows.size())*4\n\t\tif size_bytes > LIMIT_BYTES - used: continue\n\t\tused += size_bytes\n\t\tkept[key] = index\n\tvar result := Rows.release_caches()\n\tif generation != Rows.cache_generation(): return result\n\tRows._relations.merge(kept)\n\tresult.relations -= kept.size()\n\tresult.loot_indexes = kept.size()\n\tresult.loot_index_bytes = used\n\tprint(\"PLAY_KEPT \",used,\" \",kept.keys())\n\treturn result\n")
-updated=original.replace('preload("res://scripts/resources/current523_definition_rows.gd").release_caches()','preload("res://scripts/resources/current523_field_release.gd").release()')
-assert updated!=original
+updated=original
+original=Path('scripts/world.gd').read_text()
+assert original.replace('preload("res://scripts/resources/current523_definition_rows.gd").release_caches()','preload("res://scripts/resources/current523_field_release.gd").release()')==updated
+for a in ('scripts/world.gd','scripts/resources/current523_field_release.gd','tests/drop_idle_prewarm_main_test.gd','tests/current523_npc_relation_index_test.gd'):
+    assert (root/a).read_bytes()==(source/a).read_bytes()
+bands=subprocess.check_output(['python3','tools/bake_producer_impact.py','--base',pinned['base'],'--head',pinned['trial']],text=True,cwd=source)
+print("PLAY",bands.replace('\n',' | ')[:600])
+assert 'BAKE_PRODUCER_IMPACT none' in bands and 'BAKE_CODE_KEY_IMPACT none' in bands
+assert test('trial','current523_npc_relation_index_test','NPC_RELATION_INDEX_RESULT',[],'bounded')
+assert test('trial','drop_idle_prewarm_main_test','DROP_IDLE_PREWARM_RESULT',[],'candidates')
 field=root/'scripts/maps/field_population.gd'
 natural=field.read_text()
 raw=(source/'tests/benchmark_first_kill_drops.gd').read_text()
