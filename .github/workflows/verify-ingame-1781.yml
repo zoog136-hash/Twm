@@ -1,11 +1,11 @@
-name: Replay original quickslot, reel, floor and color joins on item-variant head
+name: Check the original enchanted sword box and craft action on committed head
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: private-stage-1787-24
+  group: private-stage-1787-25
   cancel-in-progress: false
 jobs:
   review:
