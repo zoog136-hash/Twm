@@ -1,11 +1,11 @@
-name: Measure one natural release in original lobby sessions on fresh and cloned saves
+name: Compare uncentered S32 registration with guarded movement cells and the approved fire
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: private-stage-1787-42
+  group: private-stage-1787-43
   cancel-in-progress: false
 jobs:
   review:
