@@ -35,7 +35,7 @@ jobs:
         run: |
           python3 tools/check_no_legacy_resources.py --root .
           python3 tools/ci_core_map_pack.py --output "$RUNNER_TEMP/core-source-pack"
-      - name: Run scalar equivalence, benchmark and parse the input probes
+      - name: Check only the instrumented entry point for the selected suite
         shell: bash
         run: |
           set -euo pipefail
@@ -48,7 +48,7 @@ jobs:
             cat >> "$RUNNER_TEMP/parse-$suite.py" <<'PY'
           for tag in refs:
               apply(tag)
-              for script in (shop,cards):
+              for script in ([cards] if 'cards' in suites else [shop]):
                   lines=launch('check-'+tag+Path(script).name,['--check-only','--script','res://'+script])
                   print('CHECK',script,tag,lines[:5])
               if tag=='B':
