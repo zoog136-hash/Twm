@@ -1,11 +1,11 @@
-name: Read-only confirmation of draft visibility and source run references
+name: Check existing draft visibility using the approved release reader
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: private-1790-stage-57
+  group: private-1790-stage-58
   cancel-in-progress: false
 jobs:
   review:
@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
-      contents: read
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
