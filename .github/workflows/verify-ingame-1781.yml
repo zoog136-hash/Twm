@@ -1,11 +1,11 @@
-name: Compare uncentered S32 registration with guarded movement cells and the approved fire
+name: Separate the S32 site counter from the benchmark transition result
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: private-stage-1787-43
+  group: private-stage-1787-44
   cancel-in-progress: false
 jobs:
   review:
