@@ -1,11 +1,11 @@
-name: Trace the original grant path and existing HUD chat entry
+name: Replay exact 1787 slot candidate through all four box entry paths
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: private-ui-1787-15
+  group: private-ui-1787-16
   cancel-in-progress: false
 jobs:
   review:
