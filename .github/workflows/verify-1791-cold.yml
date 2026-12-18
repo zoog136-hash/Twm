@@ -1,4 +1,4 @@
-name: Replay live 1792 with initial and returning startup ZIP profiles through the signed 1791 app
+name: Check same approved startup archive through the verified 1791 shell and local integrated candidate only
 on:
   push:
     branches: [validation/1791-cold-main-ab]
@@ -108,7 +108,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for revision in 8c7d51b3d5d35920036863cd2f1304ff3c9b3ce0; do
+          for revision in 54922bb8aa755c35c32c85a73f2f56057418e3ce; do
             git fetch --depth=1 --filter=blob:none --no-tags origin "$revision"
             git worktree add --detach "$RUNNER_TEMP/test-$revision" "$revision"
             (

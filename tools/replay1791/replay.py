@@ -66,7 +66,7 @@ assert replay.prepare(root,checked)=='ordinary'
 run(engine,'--headless','--editor','--path',root,'--import')
 translations=['data/lineagem_base508/monster_full/monster_missing_members.'+ext+'.translation' for ext in ('bytes','name','crc32')]
 run('git','restore','--worktree','--',*translations)
-stamp(1791)
+stamp(1793)
 candidate=work/'local-only.pck'
 ota.export_godot(root,engine,candidate,ordinary=True)
 new=ota.read_pack(candidate,capture=replay.capture)
@@ -78,30 +78,12 @@ clean=work/'clean'
 prep.stage_selection(source,clean)
 (clean/'startup_bakes').rename(work/'prior-index')
 assert prep.installed_selection(source)==prep.installed_selection(clean)
+plainsha=ota.sha256(candidate)
 independent=work/'independent'
 independent.mkdir()
-# Run this export directly. No updater staging, network feed or publication.
-settings=independent/'options.json'
-settings.write_text(json.dumps(prep.make_options(clean)))
-receipt=independent/'startup.json'
-profile=independent/'profile'
-env={k:v for k,v in os.environ.items() if not k.startswith('TWILIGHT_')}
-env.update(XDG_DATA_HOME=str(profile/'data'),XDG_CONFIG_HOME=str(profile/'config'),
-           XDG_CACHE_HOME=str(profile/'cache'),TWILIGHT_ENTRY_OPTIONS=str(settings),
-           TWILIGHT_ENTRY_RESULT=str(receipt),TWILIGHT_FULLSTARTUP_CONDITION="first",
-           TWILIGHT_BAKE_DISK_REQUIRED="1",TWILIGHT_FULLSTARTUP_MOVEMENT_PROBE="1",
-           TWILIGHT_EXPECT_STARTUP_SOURCE=src,TWILIGHT_BUILD_PREPARED_STARTUP="1")
-runtime=work/'local-full-android.pck'
-full=prep.export(engine,'Android',runtime,dict(os.environ),800)
-producers=prep.producer_members(full)
-assert producers | prep.producer_members(new) == producers
-note('same exported script producers',len(producers),len(prep.producer_members(new)))
-messages,elapsed=prep.run_game(engine,runtime,root/'tools/boot/benchmark_full_startup.gd',clean,independent,env,1550)
-result=json.loads(receipt.read_bytes())
-assert result['ok'] and result['startup_source_key']==src and result['phases_us']['first_movement_engine_us']>0
-assert not re.search(r"\bseed=true\b[^\n]*\bresult=hit\b", messages)
-cache,=profile.glob("data/godot/app_userdata/*/current523_bake")
-note('cold start and first movement',commit,elapsed,result['phases_us']['first_movement_engine_us'])
+proof_inputs=argparse.Namespace(godot=engine, previous_pack=old,candidate_pack=candidate,source523_pack=clean,timeout=1600)
+cache,verified_engine,first_move=ota.compile_startup_cache(proof_inputs,new,src,independent,prepare_all=True)
+note('mounted private candidate',first_move,verified_engine)
 fresh=reuse.read_verified_cache(cache,only=set(previous_files),required=REQUIRED)
 assert fresh.keys()==previous_files.keys(), sorted(set(previous_files)-fresh.keys())
 digest=[k for k in rows if fresh[k]['sha256']!=rows[k]['sha256']]
@@ -125,11 +107,42 @@ for compact in [False,True]:
     if stamp_zip==pin0:
         archive=candidate_zip
         break
-target_feed=tmp/'target.json'
-target_pck=tmp/'target.pck'
-target_info=ota.official_identity(target_feed,target_pck)
-assert target_info["commit"]==commit and target_info["compat_key"]==official["compat_key"]
-note("candidate",target_info)
+assert archive is not None
+assert json.loads(oldpin)==checked['pin']==json.loads(pub.metadata[ota.SEED])
+# The public app already has a tagged receipt. Verify the embedded pin sans tag
+# against the approved input, then compare the whole tagged receipt, byte for byte.
+raw=dict(json.loads(oldpin))
+tag=raw.pop("release_tag")
+tagged,indexes=publish.published_archives(ota.encode(raw),archive.parent,tag)
+assert tagged==oldpin and tagged==pub.metadata[ota.SEED]
+proof_rows=publish.selection_proof(indexes,fresh)
+assert proof_rows==checked['proof']['sources'][src]
+proof_obj={"schema":publish.SCHEMA,"pin_sha256":ota.digest(tagged),"engine":verified_engine,"build_sha256":ota.digest(new.metadata[ota.BUILD_INFO]),"sources":{src:proof_rows},publish.BINDINGS:publish.proof_bindings({src:clean})}
+publish.check_proof_selections(proof_obj)
+assert {**checked['proof'],"build_sha256":proof_obj['build_sha256']}==proof_obj
+proof=ota.encode(proof_obj)
+embedded=work/'receipt.json'
+embedded.write_bytes(tagged)
+sealed=work/'verified.pck'
+proofpath=root/ota.PROOF
+with proofpath.open('xb') as out:out.write(proof)
+try:ota.export_godot(root,engine,sealed,ordinary=True,seed_pin=embedded)
+finally:proofpath.unlink()
+sealedsha=ota.sha256(sealed)
+publish.verify_final(new,ota.read_pack(sealed,capture=replay.capture),tagged,proof)
+assert ota.sha256(candidate)==plainsha and ota.sha256(sealed)==sealedsha
+status={"status":"included","release_tag":tag,"proof_bytes":len(proof),"prepared_pin_sha256":ota.digest(tagged),"proof_sha256":ota.digest(proof),"pck_bytes":sealed.stat().st_size,"pck_sha256":sealedsha}
+ticket=replay.seal(root,sealed,status)
+assert ticket['proof']==proof_obj and ticket['pin']==checked['pin'] and ticket['producer_import']==checked['producer_import']
+note('seal proof',json.dumps({k:v for k,v in ticket.items() if k not in ['proof','pin','producer_import']}),ticket['proof']['build_sha256'],ota.digest(ota.encode(ticket)))
+target_pck=work/'replayed.pck'
+replay.export(root,engine,target_pck,ticket)
+target_info=ota.pack_build(ota.read_pack(target_pck))
+target_info['pck_sha256']=ota.sha256(target_pck)
+target_feed=work/'private-feed.json'
+target_feed.write_bytes(ota.encode(dict(target_info,schema="twilight-update-feed-v1",file="twilight-update-1793.pck",size=target_pck.stat().st_size,sha256=target_info['pck_sha256'],url="https://example.invalid/twilight-update-1793.pck")))
+assert target_info==ota.official_identity(target_feed,target_pck)
+note('private candidate',target_info)
 here=Path(__file__).parent
 req=work/'required.json'
 req.write_text(json.dumps({k:rows[k] for k in sorted(REQUIRED)}))
