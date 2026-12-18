@@ -38,6 +38,6 @@ func end_input() -> void:
 		var row: Array=final_details[k]
 		var before: Array=measured_before.get(k,[0,0,0])
 		var elapsed: int=int(row[0])-int(before[0])
-		if (elapsed>=500 or k.begins_with("probe.split.")) and (k.begins_with("ui.") or k.begins_with("store.") or k.begins_with("card.") or k.begins_with("probe.")):
+		if elapsed>=500 and (k.begins_with("cash.") or k.begins_with("ui.") or k.begins_with("store.") or k.begins_with("card.") or k.begins_with("probe.")):
 			info[k]=[elapsed,int(row[1])-int(before[1])]
 	print("PROBE ",JSON.stringify({"name":measured_label,"marks":measured_marks,"frames":measured_frames,"details":info}))
