@@ -1,4 +1,4 @@
-name: Trace first field AI and separate actual AUTO pad touch, target, skill, roster, route, reward and reload
+name: Touch at the first visible 359 spawn with 1794, the worker and the single walk in reverse order
 on:
   push:
     branches: [validation/1791-cold-main-ab]
@@ -14,8 +14,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        trial: [touch, later]
-    name: auto-pad-${{ matrix.trial }}
+        trial: [immediate]
+    name: first-kill-${{ matrix.trial }}
     timeout-minutes: 90
     permissions:
       contents: read

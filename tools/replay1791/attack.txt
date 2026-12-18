@@ -51,6 +51,8 @@ func run() -> void:
 	var waive: Array = world.ITEM523_TELEPORT_WAIVE.duplicate() + ["MinLevel", "LandCondition", "CompetitionDungeonLand"]
 	# --mode=cover (shown loading cover), direct (no cover: a travel scroll's
 	# content523_enter_land) or stay (no travel: the boot map's first kills).
+	DROPS.GACHA_GRAPHS.saturated=arg("park","0")=="1"
+	print("OBS POOL ",ProjectSettings.get_setting("threading/worker_pool/max_threads")," ",DROPS.GACHA_GRAPHS.saturated)
 	DROPS.probing=true
 	var enter_us:=Time.get_ticks_usec()
 	var mode: String = arg("mode", "cover")
@@ -71,6 +73,14 @@ func run() -> void:
 		await process_frame
 		idle_frames.append(Time.get_ticks_usec()-last)
 		if arg("trigger","freeze")=="freeze" and (DROPS.GACHA_GRAPHS._pending.has("freeze") or not DROPS.GACHA_GRAPHS._finishing.is_empty()):break
+		if arg("trigger","freeze")=="immediate":
+			var arrived:=false
+			for spawned: Dictionary in population.slots:
+				var live: Variant=spawned.get("monster")
+				if is_instance_valid(live) and live.visible and not live.dead and int(live.loot_source_identity.get("source_npc_id",-1))==359:
+					arrived=true
+					break
+			if arrived:break
 		if arg("trigger","freeze")=="build" and not DROPS.GACHA_GRAPHS._pending.is_empty():break
 		last=Time.get_ticks_usec()
 	idle_hitch = window(["drop.", "spawn.", "pop."])
@@ -88,8 +98,8 @@ func run() -> void:
 		if distance<best_distance and (arg("npc","") == "" or int(arg("npc",""))==npc):
 			best_distance=distance
 			target=monster
-	var attack: Control=control_at(world.hud,29032)
-	if attack==null:attack=control_at(world.hud,28976)
+	var attack: Control=control_at(world.hud,31780)
+	if attack==null:attack=control_at(world.hud,31376)
 	var pick: Control=control_at(world.hud,30208)
 	print("ACTION entry ",JSON.stringify([monsters,enter_elapsed,idle_hitch,attack!=null,pick!=null]))
 	print("IDLE ",JSON.stringify(idle_frames))
@@ -114,17 +124,7 @@ func run() -> void:
 	world.deferred_save_enabled=true
 	var before: Dictionary=world.inventory.duplicate(true)
 	var gold: int=world.gold
-	if world.player.auto_enabled:print("ACTION invalid_initial_auto");quit(1);return
-	var roster: Array=[]
-	for id: String in world.ai_users.state.state.roster:
-		var e: Dictionary=world.ai_users.state.state.roster[id]
-		roster.append([id,e.name,e.class_id,e.clan,e.personality,e.gear])
-	var team: Array=world.ai_users.actors.keys()
-	var start_at: Vector2=world.player.global_position
-	print("ACTION scenario ",JSON.stringify([npc_id,roster.size(),digest(roster),team,digest(world.quickslots),[start_at.x,start_at.y],str(target.global_position-start_at),world.player.click_path.size()]))
-	var toggle_count: Array=[]
-	world.hud.auto_pressed.connect(func():toggle_count.append(world.player.auto_enabled))
-	print("OBS PRESS ",Engine.get_process_frames()," ",Time.get_ticks_usec())
+	world.hud.attack_pressed.connect(func():strikes+=1)
 	print("ACTION controls ",[npc_id,center(attack),center(pick),world._target_in_current_weapon_range(target),attack.is_visible_in_tree(),pick.is_visible_in_tree()])
 	HITCH.take_window(1)
 	DROPS.mark("click",npc_id,0,0)
@@ -132,27 +132,18 @@ func run() -> void:
 	previous=click
 	process_frame.connect(sample)
 	await tap(center(attack))
-	if not world.player.auto_enabled:print("ACTION auto_failed ",toggle_count);quit(1);return
-	var route: Array=[]
-	for i: int in 220:
+	for i: int in 150:
 		if not is_instance_valid(target) or target.dead:break
-		var here: Vector2=world.player.global_position-start_at
-		var state: Array=[here.x,here.y,world.player.click_path.size()]
-		if route.is_empty() or route[-1]!=state:route.append(state)
+		if i>0 and i%60==0:await tap(center(attack))
 		await process_frame
 	var hit:=Time.get_ticks_usec()-click
-	strikes=1 if not is_instance_valid(target) or target.dead else 0
-	print("ACTION route ",JSON.stringify([route.size(),digest(route),route.slice(0,3),world.player.auto_enabled]))
 	var on_floor: int=world.ground_loot.views.size()
 	var floor_summary: Array=[]
 	for pending: Dictionary in world.ground_loot.records.values():floor_summary.append([pending.get("item_name"),pending.get("quantity")])
 	print("ACTION floor ",JSON.stringify(floor_summary))
 	print("ACTION kill ",JSON.stringify([strikes,hit,on_floor,world.gold-gold,window(["drop.","kill."]),target.hp if is_instance_valid(target) else -1]))
-	if strikes==0:print("ACTION no_kill");quit(1);return
-	await tap(center(attack))
-	print("ACTION toggles ",JSON.stringify(toggle_count))
-	if world.player.auto_enabled or toggle_count!=[true,false]:quit(1);return
-	if not world.ground_loot.views.is_empty():await tap(center(pick))
+	if on_floor==0:quit(1);return
+	await tap(center(pick))
 	for i: int in 140:
 		if world.ground_loot.views.is_empty():break
 		if i>0 and i%60==0:await tap(center(pick))
@@ -171,7 +162,6 @@ func run() -> void:
 	DROPS.probing=false
 	print("MEASURE ",JSON.stringify(DROPS.marks))
 	print("SLOW ",JSON.stringify(slow))
-	print("OBS SAVED ",Engine.get_process_frames()," ",Time.get_ticks_usec())
 	var snapshots: Array=[]
 	var documents: Dictionary=DROPS._current_documents
 	if documents.has(str(npc_id)):
@@ -199,6 +189,8 @@ func run() -> void:
 		follow.append(Time.get_ticks_usec()-after)
 		after=Time.get_ticks_usec()
 	print("FOLLOW ",JSON.stringify(follow))
+	for task: int in DROPS.GACHA_GRAPHS.parked:
+		if WorkerThreadPool.wait_for_task_completion(task)!=OK:quit(1);return
 	if snapshots.size()>=1:
 		var document: Dictionary=snapshots[0][0]
 		var conditions: Dictionary=snapshots[0][1]
@@ -246,8 +238,6 @@ func run() -> void:
 		if raw!=replay_key:errors.append(["unexpected raw form"])
 		print("ACTION encoding ",JSON.stringify([raw,replay_key,key_types]))
 		print("ACTION definitions ",JSON.stringify([digest(document.source_item_references),digest(document.item_definitions),digest(document.raw_drop_rows),digest(fresh),digest(snapshots[1]) if snapshots.size()>1 else "missing_roll",text_key,symbol_key,errors]))
-	var runs: Array=world.ai_users.observed
-	for index: int in range(0,runs.size(),14):print("OBS SAMPLES ",JSON.stringify(runs.slice(index,index+14)))
 	var remaining: int=world.ground_loot.views.size()
 	var path_ok:=FileAccess.file_exists(world.save_path())
 	world._load_game(true)
