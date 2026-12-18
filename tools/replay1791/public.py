@@ -65,8 +65,13 @@ old,signer,pin=shell(fetch('TWILIGHT.apk'))
 assert signer==['a80f981794b8c7fe8c44a0ff52a5d65a8550b703f7046416a13151e17c8f8213']
 assert ota.pack_build(ota.read_pack(old))==ota.pack_build(pack)
 ticket=replay.ticket_from(root)
-assert json.loads(pin)==json.loads(pack.metadata[ota.SEED])==ticket['pin']
-src=json.loads(pin)['source']
+def examine(label,a,b):
+    note('identity',label,a==b,[(k,str(a.get(k))[:140],str(b.get(k))[:140]) for k in set(a)|set(b) if a.get(k)!=b.get(k)][:12])
+examine('apk-vs-pck',json.loads(pin),json.loads(pack.metadata[ota.SEED]))
+examine('ticket-vs-pck',ticket['pin'],json.loads(pack.metadata[ota.SEED]))
+examine('ticket-vs-apk',ticket['pin'],json.loads(pin))
+note('startup pin',pack.metadata[ota.PIN][:500])
+src=ticket['pin']['source']
 rows=next(iter(ticket['proof']['sources'][src].values()))
 assert len(rows)==445 and REQUIRED<=rows.keys()
 note('startup',len(rows),len(REQUIRED),hashlib.sha256(pack.metadata[ota.PIN]).hexdigest(),hashlib.sha256(pack.metadata[replay.PRODUCER_IMPORT]).hexdigest())
@@ -75,5 +80,9 @@ if info['version_code']==1792:
     assert ota.sha256(last)=='b3b65f1accfc008f952f25e5f6a52bfff9f7027f3008a050a1319b7634316a4b'
     oldpack=ota.read_pack(last,capture=replay.capture)
     assert ota.pack_build(oldpack)['compat_key']==official['compat_key']
+    examine('1791-to-next-seed',json.loads(oldpack.metadata[ota.SEED]),json.loads(pack.metadata[ota.SEED]))
+    examine('1791-to-next-pin',json.loads(oldpack.metadata[ota.PIN]),json.loads(pack.metadata[ota.PIN]))
+    note('same producer',oldpack.metadata[replay.PRODUCER_IMPORT]==pack.metadata[replay.PRODUCER_IMPORT])
     assert all(oldpack.metadata[k]==pack.metadata[k] for k in [ota.PIN,replay.PRODUCER_IMPORT])
     note('verified 1791 compatibility',True)
+assert json.loads(pin)==json.loads(pack.metadata[ota.SEED])==ticket['pin']
