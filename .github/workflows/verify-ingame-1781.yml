@@ -1,11 +1,11 @@
-name: Replay ticket crafting and three timed choices across a private verified 1787 upgrade
+name: Verify isolated v2 UI section and its own 1787 World Tree startup artifacts
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: delta-1847-harness-1787
+  group: private-dual-v2-1787
   cancel-in-progress: false
 jobs:
   review:
@@ -31,6 +31,12 @@ jobs:
         with:
           persist-credentials: false
           path: .review
+      - name: Verify original UI project input tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -u .review/tools/recover_index.py
+          pip install pillow zstandard
       - name: Read six pinned game parts and approved A2
         env:
           GH_TOKEN: ${{ github.token }}
@@ -132,5 +138,5 @@ jobs:
       - name: Check unchanged APK and private-only delta with official chooser
         run: |
           trap 'if [ "$?" != 0 ]; then find "$RUNNER_TEMP/proof" -name "*.log" -exec grep -E "^(SCRIPT ERROR:|ERROR:|PRIVATE_STARTUP_INSTALL_FAIL|FULLSTARTUP_FAIL)" {} + | tail -12 | cut -c1-220; fi' EXIT
-          python3 -u .review/tools/check.py > "$RUNNER_TEMP/proof.log" 2>&1 || { grep -E '^(REVIEW|Traceback|  File |ERROR:|SCRIPT ERROR:|[A-Za-z]+Error:|published startup OTA:)' "$RUNNER_TEMP/proof.log" | tail -48; exit 1; }
+          python3 -u .review/tools/check.py > "$RUNNER_TEMP/proof.log" 2>&1 || { grep -E '^(REVIEW|Traceback|  File |ERROR:|SCRIPT ERROR:|[A-Za-z]+Error:|published startup OTA:)' "$RUNNER_TEMP/proof.log" | tail -60; exit 1; }
           grep '^REVIEW' "$RUNNER_TEMP/proof.log"

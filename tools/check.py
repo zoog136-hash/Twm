@@ -71,7 +71,12 @@ run("git","fetch","--depth=1","--no-tags","--filter=blob:none","origin",patch)
 run("git","checkout",patch,"--",policy)
 assert subprocess.check_output(['git','hash-object',policy],text=True).strip()=='b8a0178fa8845590fa5121e6fb498bf28ef951a8'
 assert subprocess.check_output(['git','diff','--cached','--name-only'],text=True).splitlines()==[policy]
-run('git','-c','user.name=Private check','-c','user.email=local@invalid','commit','-m','Local 1787 plus reviewed World Tree policy',env=dict(os.environ,GIT_COMMITTER_DATE='2026-12-18T00:00:00Z',GIT_AUTHOR_DATE='2026-12-18T00:00:00Z'))
+stone='a25ccaaa7bfbb14981e89d45a1b43c6bf8da5898'
+stonefiles=['scripts/domination/domination_stone_dismantle.gd','scripts/ui/original_ui/source_main_domination_stone_window.gd','tools/ui/build_client523_main_ui_pack.py','tests/domination_dismantle_main_test.gd']
+run('git','fetch','--depth=1','--no-tags','--filter=blob:none','origin',stone)
+run('git','checkout',stone,'--',*stonefiles)
+assert set(subprocess.check_output(['git','diff','--cached','--name-only'],text=True).splitlines())==set(stonefiles+[policy])
+run('git','-c','user.name=Private check','-c','user.email=local@invalid','commit','-m','Local 1787 plus reviewed World Tree and two original UI scenes',env=dict(os.environ,GIT_COMMITTER_DATE='2026-12-18T00:00:00Z',GIT_AUTHOR_DATE='2026-12-18T00:00:00Z'))
 commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
 note('local-only',commit,subprocess.check_output(['git','rev-parse','HEAD^{tree}'],text=True).strip())
 assert replay.prepare(root,checked)=='ordinary'
@@ -86,77 +91,91 @@ new=ota.read_pack(candidate,capture=replay.capture)
 assert ota.is_plain_seed(new) and replay.apk_line(root,candidate)=='same'
 assert ota.pack_build(new)['compat_key']==official['compat_key'] and ota.pack_build(new)['commit']==commit
 note('same apk',pub.metadata[ota.PIN]==new.metadata[ota.PIN], 'producer import equal',pub.metadata[replay.PRODUCER_IMPORT]==new.metadata[replay.PRODUCER_IMPORT])
+def prepare_ui(pack,temp,src):
+    installed=pack/'ui'/'original_ui.json'
+    assert hashlib.sha256(installed.read_bytes()).hexdigest()=='5cfa18bb592e9aeacbf1a2ea2a6a79e706c006c4b6318a9b10cf38da980b5be2'
+    old=json.loads(installed.read_bytes())
+    entries=temp/'entries.txt'
+    entries.write_text('\n'.join(old['entries'])+'\n')
+    private=temp/'extended'
+    subprocess.run([sys.executable,'-c',"import json, sys\nfrom pathlib import Path\nfrom tempfile import TemporaryDirectory\nsys.path.insert(0, \"tools/ui\")\nfrom build_client523_main_ui_pack import build\nindex, installed, output = map(Path, sys.argv[1:])\nold = json.loads(installed.read_bytes())\nwith TemporaryDirectory() as entries_only:\n    receipt = build(index, output, repo=Path(entries_only), extra_members=old[\"entries\"])\nassert receipt[\"blockers\"] == 0\nnew = json.loads((output / \"original_ui.json\").read_bytes())\nfor key in (\"files\", \"atlases\"):\n    assert all(new[key].get(k) == v for k, v in old[key].items())\nextra = {\"UI/DominationStone/DominationStone_\" + k + \".csb\"\n         for k in (\"Tab_Dismantle\", \"DismantleBox\")}\nfor key in (\"scenes\", \"files\"):\n    assert set(new[key]) == set(old[key]) | extra",temp/'restored.json',installed,private],check=True,cwd=src)
+    new=json.loads((private/'original_ui.json').read_bytes())
+    sig=hashlib.sha256((private/'original_ui.json').read_bytes()).hexdigest()
+    print('PLAY BUILD',sig,[(k,len(old[k]),len(new[k]),len(set(old[k])-set(new[k]))) for k in ['scenes','files','atlases']],flush=True)
+    print('PLAY added',sorted(set(new['files'])-set(old['files']))[:10],flush=True)
+    for k in ['files','atlases']:
+        assert all(new[k].get(name)==v for name,v in old[k].items())
+    assert not set(old['scenes'])-set(new['scenes'])
+    assert all('UI/DominationStone/'+name+'.csb' in new['scenes'] for name in ['DominationStone_Tab_Dismantle','DominationStone_DismantleBox'])
+    assert sig=='ed429324835cd50ba73261440d69a60061d872ee98440b0cddec6ca61fa53005'
+    return private,sig
+folder,ui_hash=prepare_ui(source,tmp,root)
+desc=json.loads((source/'source523_pack.json').read_bytes())
+prev_addons=json.loads((source/'source523_addons.json').read_bytes())
+previous_ui=publish.section_of(desc,prev_addons,'ui')
+ui_entry=dict(previous_ui,root='ui',manifest='ui/original_ui.json',manifest_sha256=ui_hash)
+ui_entry.pop('pack_id',None)
+newroot='ui_dm_523'
+section=work/'scene-input.zip'
+with zipfile.ZipFile(section,'x',allowZip64=False) as z:
+    z.writestr('source523/source523_addon.json',ota.encode({'sections':{'ui':ui_entry}}))
+    for path in sorted(folder.rglob('*')):
+        if path.is_file():
+            assert not path.is_symlink()
+            z.write(path,'source523/ui/'+path.relative_to(folder).as_posix())
+base_args=[]
+for i in range(1,7):base_args.extend(['--base-zip',tmp/('input-'+str(i)+'.zip')])
+def assemble(out,extra):
+    run('python3','tools/pack/make_addon_pack.py',*base_args,'--section-from-zip','ui='+newroot+'='+str(section),*extra,'--output',out)
+    report=json.loads((out/'addon_pack_report.json').read_bytes())
+    assert report['requires_pack_id']==desc['pack_id'] and report['same_as_base']==0 and report['sections']==['ui']
+    note('v2',report)
+    return report
+preview=work/'ui-only'
+manifest=assemble(preview,[])
 clean=work/'clean'
 prep.stage_selection(source,clean)
-(clean/'startup_bakes').rename(work/'prior-index')
-assert prep.installed_selection(source)==prep.installed_selection(clean)
+(clean/'startup_bakes').rename(work/'previous-bakes')
+assert not (clean/newroot).exists()
+shutil.copytree(folder,clean/newroot)
+with zipfile.ZipFile(preview/manifest['parts'][0]['file']) as z:
+    entry=json.loads(z.read('source523/source523_addon.json'))['sections']['ui']
+assert entry['manifest_sha256']==ui_hash and entry['root']==newroot
+addons=dict(prev_addons,ui=dict(entry,pack_id=desc['pack_id']))
+(clean/'source523_addons.json').write_bytes(ota.encode(addons))
+old_src=src
+src=publish.startup_source_key(desc,addons)
+assert src!=old_src and src in publish.selection_bindings(clean).values()
+note('fingerprints',old_src,src,ui_hash)
 independent=work/'independent'
 independent.mkdir()
 args=argparse.Namespace(godot=engine,previous_pack=old,candidate_pack=candidate,source523_pack=clean,timeout=1550)
 cache,eng,first=ota.compile_startup_cache(args,new,src,independent,prepare_all=True)
-fresh=reuse.read_verified_cache(cache,only=set(previous_files),required=REQUIRED)
-assert fresh.keys()==previous_files.keys(), sorted(set(previous_files)-fresh.keys())
-expected={'equipment_rules','equipment_rules_catalog_records','world_initial_item_weights'}
-changed={k for k in fresh if fresh[k]['sha256']!=previous_files[k]['sha256'] or fresh[k]['bytes']!=previous_files[k]['bytes']}
-keys={k for k in fresh if fresh[k]['key']!=previous_files[k]['key']}
-note('independent',len(fresh),first,'changed',len(changed),sorted(changed)[:40],'keys',len(keys),sorted(keys)[:40])
-assert changed == expected|{'equipment_rules_cold'}
-assert len(changed)<40 and changed<=keys
-delta_dir=work/'delta'
-delta_dir.mkdir()
-delta_entries=bake.collect(cache,only=changed)
-delta=delta_dir/'ticket-changes.zip'
-dp=bake.write_archive(delta,delta_entries)
-bake.check_crc(delta)
-di,den=reuse.read_pinned_archive(delta,dp)
-assert den=={k:fresh[k] for k in changed}
-note('delta zip',dp)
-manifest=ota.encode(dict(input_sha256=ota.sha256(bundle/'twilight523-startup-01.zip'),changes=dp,keys={k:fresh[k]['key'] for k in sorted(keys-changed)}))
-note('reconstruction metadata',len(manifest),ota.digest(manifest))
-def unpack_exact(archive,pinrow,target):
-    _,metas=reuse.read_pinned_archive(archive,pinrow)
-    with zipfile.ZipFile(archive) as z:
-        assert z.testzip() is None
-        members=set(z.namelist())
-        assert len(members)==len(z.infolist())
-        members.remove(bake.INDEX)
-        for name,row in metas.items():
-            assert re.fullmatch('[a-zA-Z_0-9]+',name)
-            out=target/(name+'.bin')
-            with out.open('xb') as stream:
-                for n in range((row.get('stored_bytes',row['bytes'])+bake.CHUNK-1)//bake.CHUNK):
-                    part='data/'+name+'/'+str(n)
-                    members.remove(part)
-                    stream.write(z.read(part))
-            assert ota.sha256(out)==row.get('stored_sha256',row['sha256']) and out.stat().st_size==row.get('stored_bytes',row['bytes'])
-    assert not members
-    return metas
-original=work/'original'
-original.mkdir()
-prev=unpack_exact(bundle/'twilight523-startup-01.zip',json.loads(oldpin)['archives'][0],original)
-again=unpack_exact(delta,dp,delta_dir)
-combined={}
-for k in sorted(previous_files):
-    if k in again:
-        row,path=again[k],delta_dir/(k+'.bin')
-    else:
-        row,path=prev[k].copy(),original/(k+'.bin')
-        row['key']=json.loads(manifest)['keys'].get(k,row['key'])
-    assert all(row[x]==fresh[k][x] for x in ['key','bytes','sha256'])
-    combined[k]=(row,path)
-private=work/'reconstructed'
-private.mkdir()
-parts=bake.write_shards(private,combined)
-assert len(parts)==1
-archive=private/'twilight523-startup-01.zip'
+
+scope=prep.preparation_scope(prep.make_options(clean),ui_hash,True)
+fresh=reuse.read_verified_cache(cache,required=scope)
+note('v2 independent',len(fresh),first,'scope',len(scope))
+private=work/'v2-seed'
+summary=bake.build_release(cache,private,src,required=scope,compact_godot=engine,timeout=1000)
+note('private v2 seed',summary)
 newpin=private/'source523_seed.json'
-newpin.write_bytes(ota.encode(dict(schema=bake.BUILD_SCHEMA,source=src,archives=parts)))
+parts=json.loads(newpin.read_bytes())['archives']
 approved=reuse.approved_indexes(newpin.read_bytes(),src)
-actual,files=reuse.read_pinned_archive(archive,parts[0])
-assert approved=={actual} and actual!=prior_index and set(files)==set(previous_files)
-attest=publish.selection_proof({actual:files},fresh)
-assert set(attest[actual])==set(files)
-note('reconstructed',len(files),parts[0],ota.sha256(newpin),'raw same',sum('encoding' not in x for x in files.values()))
+indexmap={}
+extra=[]
+files={}
+for pos,part in enumerate(parts,1):
+    arc=private/f'twilight523-startup-{pos:02d}.zip'
+    digest,subset=reuse.read_pinned_archive(arc,part)
+    assert digest in approved and files.keys().isdisjoint(subset)
+    indexmap[digest]=subset
+    files.update(subset)
+    extra.extend(['--startup-zip',arc])
+proof=publish.selection_proof(indexmap,fresh)
+assert set(files)==set(fresh)==set().union(*[set(v) for v in proof.values()])
+out=work/'v2'
+report=assemble(out,extra)
+assert set(report['startup'])==approved
 candidate=work/'candidate-private.pck'
 ota.export_godot(root,engine,candidate,ordinary=True,seed_pin=newpin)
 updated=ota.read_pack(candidate)
@@ -239,10 +258,11 @@ def measure(profile,install,name,first,updated):
     values={}
     for k in sorted(REQUIRED):
         if models.get(k)=='seed':
-            installed=reuse.installed_index(install,actual if updated else prior_index)
+            target_index=next(i for i,m in indexmap.items() if k in m) if updated else prior_index
+            installed=reuse.installed_index(install,target_index)
             target=installed[k]
             assert target== (files[k] if updated else previous_files[k])
-            data=install/'startup_bakes'/(actual if updated else prior_index)/(k+'.bin')
+            data=install/'startup_bakes'/target_index/(k+'.bin')
             assert ota.sha256(data)==target.get("stored_sha256",target['sha256'])
             values[k]=(target['key'],target['sha256'])
         else:
@@ -255,6 +275,8 @@ def measure(profile,install,name,first,updated):
     note("key comparison",name,len(values),[k for k in REQUIRED if values.get(k,('', ''))[0]!=rows[k]['key']], "digest changes",[k for k in REQUIRED if values.get(k,('', ''))[1]!=rows[k]['sha256']])
     assert not duplicates and len(values)==9 and all(v=='seed' for v in models.values()),(duplicates,models)
     return save,datafile,{k:obs[k] for k in ('equipment','weights','bindings','boxes','inventory')},values
+new_src=src
+src=old_src
 profile=work/'existing'
 env1=profile_env(profile)
 install=profile/'install'
@@ -297,7 +319,7 @@ func start()->void:
         quit(1)
         return
     active_suite=suite.new()
-    active_suite.run()
+    active_suite._initialize()
 """)
 base_class="""extends RefCounted
 var loop_main: SceneTree=Engine.get_main_loop() as SceneTree
@@ -311,6 +333,7 @@ func quit(code: int=0)->void:loop_main.quit(code)
 """
 for f in ["tests/original_production_lookup_main_test.gd","tests/bag_box_quantity_main_test.gd","tests/card_gacha_pack_flip_test.gd","tests/source_inventory_controls_main_test.gd","tests/box_open_name_main_test.gd","tests/qa_class_selection.gd","tests/pack_presence.gd","tests/pack_profile.gd","tests/native_complex_card_boxes_main_test.gd","tests/native_exact_card_choice_main_test.gd","tests/helpers/card_gain.gd"]:
     cases[f[6:-3]]=(root/f).read_text()
+cases['stone']=(root/'tests/domination_dismantle_main_test.gd').read_text()
 for case,txt in cases.items():
     p=dest/(case+'.gd')
     p.parent.mkdir(parents=True,exist_ok=True)
@@ -318,7 +341,8 @@ for case,txt in cases.items():
 def play(case,profile,who,expect,extra=None):
     extra=extra or []
     env=dict(profile_env(profile),REQUIRE_UPDATE=who,CASE_SCRIPT=str(dest/(case+'.gd')))
-    cmd=[engine,'--headless','--main-pack',old,'--script',bridge,'--','--source523-pack='+str(install),'--pack='+str(install/'ui')]+extra
+    if case=='stone':env['TWILIGHT_DISPOSABLE_DOMINATION_TEST']='1'
+    cmd=[engine,'--headless','--fixed-fps','60','--main-pack',old,'--script',bridge,'--','--source523-pack='+str(install),'--pack='+str(install/(newroot if who else 'ui'))]+extra
     pr=subprocess.run(cmd,cwd=profile,env=env,capture_output=True,timeout=540,text=True)
     lines=(pr.stdout+'\n'+pr.stderr).splitlines()
     bad=[x[:180] for x in lines if x.startswith(('SCRIPT ERROR:','ERROR:','NO_HARNESS','WRONG_ACTIVATION')) or 'Parse Error:' in x or '_FAIL ' in x]
@@ -340,55 +364,80 @@ except (AssertionError,subprocess.TimeoutExpired) as e:
     ticket_save=None
 save,before,prior,oldmodels=measure(profile,install,'official',True,False)
 assert len(oldmodels)==9
-def snapshot():
-    assert prep.installed_selection(source)==prep.installed_selection(install)
-    assert reuse.installed_index(install,prior_index)==previous_files
-    return {p.name:ota.sha256(p) for p in (install/'startup_bakes'/prior_index).iterdir() if p.is_file()}
-baseline=snapshot()
-staged=ota.run_startup_tool(engine,old,'stage_startup_ota',[local_feed,candidate],profile,env1,350)
-assert 'STARTUP_OTA_STAGED '+digest+'\n' in staged
-assert ota.sha256(save)==before
-note('staging preserved profile save',digest)
+src=new_src
 pin1=parts[0]
-verify=work/'check_install.gd'
-verify.write_text(installer.replace('\tpack._picker.files_selected.emit', '''
-	if OS.get_environment("PRIVATE_CHECK_MODE")=="cancel":
-		pack._later.pressed.emit()
-		if pack.installer_open():_fail("unexpected installer");return
-		print("PRESERVED cancel")
-		quit(0)
-		return
-	pack._picker.files_selected.emit''').replace('\tif pack._later.visible:', '''
-	if OS.get_environment("PRIVATE_CHECK_MODE")=="reject":
-		if not pack._later.visible or not ("SHA-256" in pack._status.text):
-			_fail("unexpected rejection "+pack._status.text.left(150))
-			return
-		pack._later.pressed.emit()
-		print("PRESERVED reject")
-		quit(0)
-		return
-	if pack._later.visible:'''))
-corrupt=work/'bad'/'twilight523-startup-01.zip'
-corrupt.parent.mkdir()
-shutil.copyfile(archive,corrupt)
-with corrupt.open('r+b') as stream:
-    stream.seek(1500)
-    n=stream.read(1)[0]
-    stream.seek(1500)
-    stream.write(bytes([n^1]))
-for mode,z in [('cancel',archive),('reject',corrupt),('after',archive)]:
-    choose(verify,z,mode)
-    assert baseline==snapshot() and ota.sha256(save)==before
-    assert (install/'startup_bakes'/actual).exists()==(mode=='after')
-    note('preserved',mode, len(baseline))
+def stage_profile(folder):
+    ev=profile_env(folder)
+    staged=ota.run_startup_tool(engine,old,'stage_startup_ota',[local_feed,candidate],folder,ev,350)
+    assert 'STARTUP_OTA_STAGED '+digest+'\n' in staged
+paths=[str(out/x['file']) for x in report['parts']]
+assert not (install/newroot).exists()
+assert all(not (install/'startup_bakes'/x).exists() for x in approved)
+old_index_before=ota.sha256(install/'source523_addons.json')
+old_base_before=ota.sha256(install/'source523_pack.json')
+old_seed_before={p.name:ota.sha256(p) for p in (install/'startup_bakes'/prior_index).iterdir() if p.is_file()}
+install_addon=work/'choose_v2.gd'
+install_addon.write_text("""extends SceneTree
+func _initialize()->void:replay.call_deferred()
+func replay()->void:
+    var pack: Node=root.get_node("Source523Pack")
+    var interrupted:bool=OS.get_environment("STOP_EARLY")=="1"
+    if root.get_node("Updater").active.get("sha256")!=OS.get_environment("EXPECTED_OTA") or not pack.configured or pack.startup_source_key!=OS.get_environment("OLD_SOURCE"):
+        printerr("V2_BAD_SELECTION")
+        quit(1)
+        return
+    pack.root=pack._base
+    if not pack.open_addon_installer():
+        quit(2)
+        return
+    var start:=Time.get_ticks_msec()
+    var paths: Array=JSON.parse_string(OS.get_environment("V2_FILES"))
+    pack._picker.files_selected.emit(PackedStringArray(paths))
+    while pack._choose.disabled:
+        await process_frame
+        if interrupted and pack._mounted and not pack._addon.is_empty() and pack._cursor>0 and pack._cursor<pack._index.members.size():
+            print("V2_INTERRUPTED ",pack._cursor,"/",pack._index.members.size())
+            quit(0)
+            return
+    print("V2_EXIT ",pack._status.text.left(115)," ",Time.get_ticks_msec()-start)
+    if interrupted or pack._later.visible:
+        quit(3)
+        return
+    quit(0)
+""")
+stage_profile(profile)
+assert ota.sha256(save)==before
+if ticket_save:stage_profile(isolated)
+for interrupt in (True,False):
+    ev=dict(env1,EXPECTED_OTA=digest,V2_FILES=json.dumps(paths),STOP_EARLY=str(int(interrupt)),OLD_SOURCE=old_src)
+    try:raw,wall=prep.run_game(engine,old,install_addon,install,profile,ev,1200)
+    except Exception:
+        note('v2 error',[line[:180] for line in (profile/'choose_v2.log').read_text().splitlines() if line.startswith(('V2_','SCRIPT ERROR:','ERROR:'))][:6])
+        raise
+    note('picker',interrupt,[line[:180] for line in raw.splitlines() if line.startswith('V2_')],wall)
+    assert ota.sha256(save)==before and ota.sha256(install/'source523_pack.json')==old_base_before
+    assert {p.name:ota.sha256(p) for p in (install/'startup_bakes'/prior_index).iterdir() if p.is_file()}==old_seed_before
+    assert ota.sha256(install/'ui'/'original_ui.json')==previous_ui['manifest_sha256']
+    active=json.loads((install/'source523_addons.json').read_bytes())
+    if interrupt:
+        assert ota.sha256(install/'source523_addons.json')==old_index_before
+        assert publish.startup_source_key(desc,active)==old_src and 'V2_INTERRUPTED' in raw
+    else:
+        assert publish.startup_source_key(desc,active)==src and active['ui']==addons['ui']
+        assert approved<=set(active['startup']) and ota.sha256(install/newroot/'original_ui.json')==ui_hash
+        assert publish.section_of(desc,active,'world_map')==publish.section_of(desc,prev_addons,'world_map')
+        for i,subset in indexmap.items():
+            assert reuse.installed_index(install,i)==subset
+        note('complete',len(files),'save and original indexes retained')
 a,b,c,newmodels=measure(profile,install,'upgrade',False,True)
 x,y,z,repeat=measure(profile,install,'restart',False,True)
 assert a==x==save and c==z and repeat==newmodels and len(newmodels)==9
 assert newmodels=={k:(fresh[k]['key'],fresh[k]['sha256']) for k in REQUIRED}
-note('verified 9/9',before==b,sorted(k for k in prior if c[k]!=prior[k]))
-assert ticket_save is not None
-staged=ota.run_startup_tool(engine,old,'stage_startup_ota',[local_feed,candidate],isolated,old_env,350)
-assert 'STARTUP_OTA_STAGED '+digest+'\n' in staged and ota.sha256(ticket_save)==ticket_before
+note('verified combined 9/9',before==b,sorted(k for k in prior if c[k]!=prior[k]))
+stone_path=work/'dismantle'
+stage_profile(stone_path)
+play('stone',stone_path,digest,'DOMINATION_DISMANTLE_RESULT',['--from-map'])
+assert ticket_save is not None and ota.sha256(ticket_save)==ticket_before
 os.environ.update(OWNED_SHA=ticket_before,OWNED_PROFILE=str(isolated/'data'))
 play('produce',isolated,digest,'WORLD_TREE_CRAFT_RESULT',['--require-ticket-ui'])
 for i in range(3):
