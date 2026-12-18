@@ -1,0 +1,21 @@
+name: Check clean 1791 main before cold replay
+on:
+  push:
+    branches: [validation/1791-cold-main-ab]
+permissions:
+  contents: read
+jobs:
+  review:
+    if: github.repository == 'zoog136-hash/Twm' && github.ref == 'refs/heads/validation/1791-cold-main-ab'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: zoog136-hash/-
+          ref: 8c29037089f49c88b0eb6882759b8a7805379960
+          persist-credentials: false
+      - name: Verify pristine main and committed game resources
+        run: |
+          git rev-parse HEAD
+          python3 tools/check_no_legacy_resources.py --root .
