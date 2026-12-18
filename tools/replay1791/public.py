@@ -85,4 +85,13 @@ if info['version_code']==1792:
     note('same producer',oldpack.metadata[replay.PRODUCER_IMPORT]==pack.metadata[replay.PRODUCER_IMPORT])
     assert all(oldpack.metadata[k]==pack.metadata[k] for k in [ota.PIN,replay.PRODUCER_IMPORT])
     note('verified 1791 compatibility',True)
-assert json.loads(pin)==json.loads(pack.metadata[ota.SEED])==ticket['pin']
+assert json.loads(pin)==json.loads(pack.metadata[ota.SEED])
+assert official['compat_key']=='3d70e47cca23ffc4237db51ba7bfb0f3bdcf1271e8029e811c6edaf496b1503f'
+assert hashlib.sha256(pack.metadata[ota.PIN]).hexdigest()=='e4371d9a8e52b0a79b196b3c37aec8a524cb06e1eab8df897bd17cc004c889a3'
+assert hashlib.sha256(pack.metadata[replay.PRODUCER_IMPORT]).hexdigest()=='49b9334e8a7ddc3ebacd6c3d7c4a497820f038d9e8e0ca67c87827e94840c39a'
+if info.get('sealed',False):
+    assert json.loads(pin)==ticket['pin']
+else:
+    assert ota.is_plain_seed(pack) and ota.is_plain_seed(ota.read_pack(old))
+    note('ordinary OTA verified. No approved startup ticket embedded. Same shell line and base pin as 1791.')
+note('public verified',official['version_name'],official['commit'])
