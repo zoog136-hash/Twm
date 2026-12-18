@@ -1,162 +1,84 @@
+import subprocess, os, sys, json, hashlib, traceback, shutil
 from pathlib import Path
-from collections import Counter
-import json, os, sys, re, subprocess, zipfile
-root=Path.cwd()
-sys.path[:0]=[str(root/'tools/android'),str(root/'tools/boot')]
-import published_startup as publish
-import replay_published_startup as replay
-import startup_ota as ota
-import prepare_private_startup as prep
-from build_startup_bakes import REQUIRED
-tmp=Path(os.environ['RUNNER_TEMP'])
-work=tmp/'proof'
-work.mkdir()
-source=tmp/'source523'
-bundle=tmp/'archive'
-pin=bundle/'source523_seed.json'
-engine=str(tmp/'Godot_v4.7.2-stable_linux.x86_64')
-version=subprocess.check_output([engine,'--version'],text=True).strip()
-commit="1c6c6a145a978a125175c719764498d87d1a77f8"
-assert subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()==commit
-def note(*v):
-    print('REVIEW',*v,flush=True)
-def run(*args,**kw):
-    subprocess.run(args,timeout=1800,check=True,**kw)
-def stamp(code):
-    p=root/'export_presets.cfg'
-    text=re.sub(r'^version/code=.*$',f'version/code={code}',p.read_text(),flags=re.M)
-    p.write_text(re.sub(r'^version/name=.*$',f'version/name="523.{code}"',text,flags=re.M))
-    g=root/'project.godot'
-    text=re.sub(r'^config/version=.*\n','',g.read_text(),flags=re.M)
-    g.write_text(text.replace('[application]\n',f'[application]\nconfig/version="523.{code}"\n',1))
-    run('python3','tools/android/update_pack.py','build-info','--version-code',str(code),'--version-name',f'523.{code}','--commit',commit,'--godot-version',version)
-def shell(path):
-    tools=Path(os.environ['ANDROID_HOME'])/'build-tools/36.0.0'
-    cert=subprocess.check_output([tools/'apksigner','verify','--print-certs',path],text=True)
-    digest=re.findall(r'Signer #\d+ certificate SHA-256 digest: ([0-9a-f]{64})',cert)
-    assert len(digest)==1
-    run(tools/'zipalign','-c','-P','16','4',path)
-    dest=work/path.stem
-    dest.mkdir()
-    run('unzip','-q',path,'assets/*','-d',dest)
-    runtime=dest/'shell.pck'
-    run(engine,'--headless','--path',root,'--script','tools/android/pack_shell.gd','--',dest/'assets',runtime)
-    receipt=publish.read_apk_receipt(path,ota.sha256(path),ota.read_pack(runtime))
-    note('signed',path.name,ota.sha256(path),digest,ota.sha256(runtime))
-    return runtime,digest,receipt
-previous=tmp/'twilight-update-1789.pck'
-feed=tmp/'update.json'
-official=ota.official_identity(feed,previous)
-assert official['commit']=='1c6c6a145a978a125175c719764498d87d1a77f8' and official['version_code']==1789 and official['pck_sha256']=='bc1a36e36b5332e9dad93f7966b9ca18830eec5159f97093d28d762d962641ca'
-pub=ota.read_pack(previous,capture=replay.capture)
-src=json.loads(pin.read_bytes())['source']
-assert set(publish.selection_bindings(source).values())=={src}
-old,signer,oldpin=shell(tmp/'TWILIGHT.apk')
-assert ota.pack_build(ota.read_pack(old))==ota.pack_build(pub) and json.loads(oldpin)==dict(json.loads(pin.read_bytes()),release_tag='startup-523.1779')
-checked=replay.ticket_from(root)
-rows=next(iter(checked['proof']['sources'][src].values()))
-assert len(rows)==445 and REQUIRED<=rows.keys() and checked['pin']==json.loads(oldpin)
-note('official',official['commit'],official['pck_sha256'],len(rows))
-import build_startup_bakes as bake
-import build_startup_bake_reuse as reuse
-import argparse, shutil, hashlib
-prior_pin, indexes=publish.published_archives(pin.read_bytes(),bundle,'startup-523.1779')
-assert json.loads(prior_pin)==json.loads(oldpin)
-prior_index,previous_files=next(iter(indexes.items()))
-assert len(indexes)==1 and len(previous_files)==445
-assert all(meta['key']==rows[k]['previous_key'] and meta['sha256']==rows[k]['sha256'] for k,meta in previous_files.items())
-patch="af9edfb06b23f864bfa20a735cba6d40760d2637"
-run('git','fetch','--depth=2','--no-tags','--filter=blob:none','origin',patch)
-assert subprocess.check_output(['git','rev-parse',patch+'^'],text=True).strip()==commit
-run('git','checkout','--detach',patch)
-commit=patch
-assert subprocess.check_output(['git','rev-parse','HEAD^{tree}'],text=True).strip()=='e5e79a99655c5c46379f9c0fb36b8577187fe6af'
-note('approved tree',commit)
-assert replay.prepare(root,checked)=='ordinary'
-(root/replay.PRODUCER_IMPORT).write_bytes(pub.metadata[replay.PRODUCER_IMPORT])
-run(engine,'--headless','--editor','--path',root,'--import')
-translations=['data/lineagem_base508/monster_full/monster_missing_members.'+ext+'.translation' for ext in ('bytes','name','crc32')]
-run('git','restore','--worktree','--',*translations)
-stamp(1790)
-candidate=work/'local-only.pck'
-ota.export_godot(root,engine,candidate,ordinary=True)
-new=ota.read_pack(candidate,capture=replay.capture)
-assert ota.is_plain_seed(new) and replay.apk_line(root,candidate)=='same'
-assert ota.pack_build(new)['compat_key']==official['compat_key'] and ota.pack_build(new)['commit']==commit
-note('same apk',pub.metadata[ota.PIN]==new.metadata[ota.PIN], 'producer import equal',pub.metadata[replay.PRODUCER_IMPORT]==new.metadata[replay.PRODUCER_IMPORT])
-clean=work/'clean'
-prep.stage_selection(source,clean)
-(clean/'startup_bakes').rename(work/'prior-index')
-assert prep.installed_selection(source)==prep.installed_selection(clean)
-independent=work/'independent'
-independent.mkdir()
-args=argparse.Namespace(godot=engine,previous_pack=old,candidate_pack=candidate,source523_pack=clean,timeout=1550)
-cache,eng,first=ota.compile_startup_cache(args,new,src,independent,prepare_all=True)
-fresh=reuse.read_verified_cache(cache,only=set(previous_files),required=REQUIRED)
-assert fresh.keys()==previous_files.keys(), sorted(set(previous_files)-fresh.keys())
-expected={'equipment_rules','equipment_rules_catalog_records','world_initial_item_weights'}
-changed={k for k in fresh if fresh[k]['sha256']!=previous_files[k]['sha256'] or fresh[k]['bytes']!=previous_files[k]['bytes']}
-keys={k for k in fresh if fresh[k]['key']!=previous_files[k]['key']}
-note('independent',len(fresh),first,'changed',len(changed),sorted(changed)[:40],'keys',len(keys),sorted(keys)[:40])
-assert changed == expected|{'equipment_rules_cold'}
-assert len(changed)<40 and changed<=keys
-delta_dir=work/'delta'
-delta_dir.mkdir()
-delta_entries=bake.collect(cache,only=changed)
-delta=delta_dir/'ticket-changes.zip'
-dp=bake.write_archive(delta,delta_entries)
-bake.check_crc(delta)
-di,den=reuse.read_pinned_archive(delta,dp)
-assert den=={k:fresh[k] for k in changed}
-note('delta zip',dp)
-manifest=ota.encode(dict(input_sha256=ota.sha256(bundle/'twilight523-startup-01.zip'),changes=dp,keys={k:fresh[k]['key'] for k in sorted(keys-changed)}))
-note('reconstruction metadata',len(manifest),ota.digest(manifest))
-def unpack_exact(archive,pinrow,target):
-    _,metas=reuse.read_pinned_archive(archive,pinrow)
-    with zipfile.ZipFile(archive) as z:
-        assert z.testzip() is None
-        members=set(z.namelist())
-        assert len(members)==len(z.infolist())
-        members.remove(bake.INDEX)
-        for name,row in metas.items():
-            assert re.fullmatch('[a-zA-Z_0-9]+',name)
-            out=target/(name+'.bin')
-            with out.open('xb') as stream:
-                for n in range((row.get('stored_bytes',row['bytes'])+bake.CHUNK-1)//bake.CHUNK):
-                    part='data/'+name+'/'+str(n)
-                    members.remove(part)
-                    stream.write(z.read(part))
-            assert ota.sha256(out)==row.get('stored_sha256',row['sha256']) and out.stat().st_size==row.get('stored_bytes',row['bytes'])
-    assert not members
-    return metas
-original=work/'original'
-original.mkdir()
-prev=unpack_exact(bundle/'twilight523-startup-01.zip',json.loads(oldpin)['archives'][0],original)
-again=unpack_exact(delta,dp,delta_dir)
-combined={}
-for k in sorted(previous_files):
-    if k in again:
-        row,path=again[k],delta_dir/(k+'.bin')
-    else:
-        row,path=prev[k].copy(),original/(k+'.bin')
-        row['key']=json.loads(manifest)['keys'].get(k,row['key'])
-    assert all(row[x]==fresh[k][x] for x in ['key','bytes','sha256'])
-    combined[k]=(row,path)
-private=work/'reconstructed'
-private.mkdir()
-parts=bake.write_shards(private,combined)
-assert len(parts)==1
-archive=private/'twilight523-startup-01.zip'
-newpin=private/'source523_seed.json'
-newpin.write_bytes(ota.encode(dict(schema=bake.BUILD_SCHEMA,source=src,archives=parts)))
-approved=reuse.approved_indexes(newpin.read_bytes(),src)
-actual,files=reuse.read_pinned_archive(archive,parts[0])
-assert approved=={actual} and actual!=prior_index and set(files)==set(previous_files)
-attest=publish.selection_proof({actual:files},fresh)
-assert set(attest[actual])==set(files)
-note('reconstructed',len(files),parts[0],ota.sha256(newpin),'raw same',sum('encoding' not in x for x in files.values()))
-assert ota.sha256(archive)=='3e4854956d65a80da918e00d7d2c964824abbf9fd8f3b82c802d1a8f35233a92' and archive.stat().st_size==93073044
-assert ota.sha256(newpin)=='f2ac9c33c3d3a106596abda3680e565e7e685d15ae49b6084081fccdacdece26'
-assert actual=='ab0fc63ba3bbbd0d128c103bcbb2422cb604d956bdc116f35e9b1825f79650d8'
-assert len(REQUIRED)==9 and all(fresh[k]['key']==files[k]['key'] and fresh[k]['sha256']==files[k]['sha256'] for k in REQUIRED)
-note('verified exact approved ZIP and all nine independently compiled models')
+from replay_523 import stage, engine, stages, work, temp, pack, pinned, launch, cli
+pinned['base']='af9edfb06b23f864bfa20a735cba6d40760d2637'
+
+def test(tag,case,marker,args=None,alias=None):
+    root=stages[tag]
+    name=alias or case
+    if args is None:args=json.loads(Path('tools/ci_source523_pack_checks.json').read_bytes())['checks'].get(case,{}).get('args',[])
+    path=root/'tests'/(case+'.gd')
+    if not path.exists():shutil.copyfile(work/(tag+'-ref')/'tests'/(case+'.gd'),path)
+    from re import findall
+    todo=[path]
+    while todo:
+        f=todo.pop()
+        for rel in findall(r'res://(tests/[A-Za-z_0-9/]+\.gd)',f.read_text()):
+            other=root/rel
+            src=work/(tag+'-ref')/rel
+            if not other.exists() and src.is_file():
+                other.parent.mkdir(exist_ok=True,parents=True)
+                shutil.copyfile(src,other)
+                todo.append(other)
+    ok,lines=launch(name,root,cli(case)+args,work/('session-'+tag+'-'+name))
+    good=False
+    if not ok:print("PLAY exit",case,[s[:210] for s in lines if "ERROR" in s][:5],flush=True)
+    for line in lines:
+        if line.startswith(marker) and 'skip_reason' not in line:
+            good=True
+            if marker.startswith("AUTO_HUNT_PROFILE"):
+                import json as js
+                report=js.loads(line.split(" ",1)[1]).get("report",{})
+                print("PLAY hunt",tag,str(report)[:720],list(report.keys()),flush=True)
+        if line.startswith((marker,'AUTO_ROUTE_BENCH ','SHOP_LIST_BENCH ','PLAY_','BODY_','SCENE_','ERROR:','SCRIPT ERROR')) or '_FAIL' in line:
+            print('PLAY',tag,name,line[:950],flush=True)
+    print('PLAY result',tag,name,good,ok,flush=True)
+    return good and ok
+
+stage("base")
+root=stages["base"]
+changes=[["scripts/shop/source523_shop_runtime.gd","func merchant_listing(ids: Array[int], preview_only: bool=false) -> Dictionary:","func merchant_listing(ids: Array[int], preview_only: bool=false, shelf: Dictionary={}) -> Dictionary:"],["scripts/shop/source523_shop_runtime.gd","var quote: Dictionary=_quote_merchant_ready(id,1,preview_only) if ready.ok else ready","var quote: Dictionary=_quote_merchant_ready(id,1,preview_only,shelf.get(id,{}) if preview_only else {}) if ready.ok else ready"],["scripts/shop/source523_shop_runtime.gd","func _quote_merchant_ready(id: int, quantity: int, preview_only: bool=false) -> Dictionary:\n\tvar offer: Dictionary=catalog.merchant_offer(id)","func _quote_merchant_ready(id: int, quantity: int, preview_only: bool=false, listed: Dictionary={}) -> Dictionary:\n\t# Only a synchronous general-store preview can borrow the original shelf\n\t# rows. All payment, reservation and revalidation paths read a fresh offer.\n\tvar offer: Dictionary=listed if preview_only and not listed.is_empty() else catalog.merchant_offer(id)"],["scripts/ui/original_ui/source_main_store_window.gd","\tvar general:=_general_purchase()\n\tvar rows: Array=[]","\tvar general:=_general_purchase()\n\tvar shelf: Dictionary={}\n\tvar rows: Array=[]"],["scripts/ui/original_ui/source_main_store_window.gd","\t\tids.append(id)\n\t\tvar entry: Dictionary=","\t\tif general:shelf[id]={\"goods\":row,\"item\":item}\n\t\tids.append(id)\n\t\tvar entry: Dictionary="],["scripts/ui/original_ui/source_main_store_window.gd","runtime.call(\"merchant_listing\",ids,true) if general","runtime.call(\"merchant_listing\",ids,true,shelf) if general"]]
+def patch(path,old,new):
+    f=root/path
+    s=f.read_text()
+    assert s.count(old)==1,old
+    f.write_text(s.replace(old,new))
+for tag in ['trial']:
+    stages[tag]=root
+    (work/(tag+'-ref')).symlink_to(work/'base-ref',target_is_directory=True)
+case='merchant_cart_weight_main_test'
+for name in ['store_sell523_test',case]:
+    path=root/('tests/'+name+'.gd')
+    if not path.exists():shutil.copyfile(work/'base-ref'/('tests/'+name+'.gd'),path)
+catalog="scripts/shop/source523_shop_input.gd"
+patch(catalog,"func record(table: String, id: int) -> Dictionary:",'''static var _calls62:Dictionary={}
+func record(table: String, id: int) -> Dictionary:
+    _calls62[table]=int(_calls62.get(table,0))+1'''.replace("    ","\t"))
+shop="scripts/ui/original_ui/source_main_store_window.gd"
+patch(shop,'var phase: int=Time.get_ticks_usec()\n\tif not filter_only:', '''var phase: int=Time.get_ticks_usec()
+    var start62:=phase
+    const COUNTS=preload("res://scripts/shop/source523_shop_input.gd")
+    COUNTS._calls62.clear()
+    if not filter_only:'''.replace("    ","\t"))
+patch(shop,'phase=HITCH.detail_next("store.goods",phase)','''var goods62:=Time.get_ticks_usec()-start62
+    var reads62:=COUNTS._calls62.duplicate()
+    phase=HITCH.detail_next("store.goods",phase)'''.replace("    ","\t"))
+patch(shop,'HITCH.detail_next("store.attach",phase)','''HITCH.detail_next("store.attach",phase)
+    print("PLAY_SHELF ",goods62," ",Time.get_ticks_usec()-start62," ",_goods.size()," ",JSON.stringify(_goods,"",true,true).sha256_text()," ",JSON.stringify(reads62))'''.replace("    ","\t"))
+route="tests/"+case+".gd"
+patch(route,'await _tap(root.get_canvas_transform()*(at+Vector2(0,-28)))','''var at62:=Time.get_ticks_usec()
+    var spans62:Array=[]
+    await _tap(root.get_canvas_transform()*(at+Vector2(0,-28)))
+    spans62.append(Time.get_ticks_usec()-at62)
+    for i62:int in 24:
+        at62=Time.get_ticks_usec()
+        await process_frame
+        spans62.append(Time.get_ticks_usec()-at62)
+    print("PLAY_SPANS ",spans62)'''.replace("    ","\t"))
+for i,tag in enumerate(['base','trial','trial','base','base','trial']):
+    if tag=='trial':
+        for change in changes:patch(*change)
+    ok=test(tag,case,'MERCHANT_CART_WEIGHT_RESULT',['--combined-cart'],str(i))
+    if tag=='trial':
+        for p,a,b in reversed(changes):patch(p,b,a)
+    assert ok
