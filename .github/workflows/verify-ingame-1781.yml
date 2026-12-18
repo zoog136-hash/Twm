@@ -1,11 +1,11 @@
-name: Attribute save, inventory publication, center and following frames on the combined tree
+name: Verify stacked high-grade drops at capacity, full bag and refused box writes
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: private-stage-1787-28
+  group: private-stage-1787-29
   cancel-in-progress: false
 jobs:
   review:
