@@ -1,4 +1,4 @@
-name: Measure cash.reveal through first and next results and verify live grade loops on UI52
+name: Full physical inventory replay on final award-clip head with verified slot order and writes
 on:
   push:
     branches: [validation/1791-cold-main-ab]
