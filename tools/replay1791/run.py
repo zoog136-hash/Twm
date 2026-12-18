@@ -46,6 +46,46 @@ def set_candidate(tag):
             (root/path).write_bytes(git("show",(base if tag=="A" else refs["B"])+":"+path))
     (root/"scripts/ai_users/ai_user_source_body.gd").write_bytes(git("show",base+":scripts/ai_users/ai_user_source_body.gd"))
     instrument_drops()
+    patch(gp,'static var _pending: Dictionary = {}','''static var _pending: Dictionary = {}
+static var observed_join:=0
+static var parked: Array=[]
+static var saturated:=false
+
+static func occupy_slot(index: int) -> void:
+	var t:=Time.get_ticks_usec()
+	OS.delay_msec(1050)
+	print("OBS PARK ",index," ",t," ",Time.get_ticks_usec())
+
+static func park_once() -> void:
+	if not saturated or not parked.is_empty():return
+	for n: int in 2:parked.append(WorkerThreadPool.add_task(occupy_slot.bind(n),true,"measure busy worker"))
+''')
+    patch(gp,'if not _pending.has("freeze"): _pending["freeze"] = [[_pending.result, 0]]','if not _pending.has("freeze"):\n\t\tpark_once()\n\t\t_pending["freeze"] = [[_pending.result, 0]]')
+    patch(gp,'var builder: Dictionary = _builder(gacha_craft_id)','var fresh_begin:=Time.get_ticks_usec()\n\tvar builder: Dictionary = _builder(gacha_craft_id)')
+    patch(gp,'return _keep(builder).duplicate(false)','''var built:=Time.get_ticks_usec()
+	var kept:=_keep(builder).duplicate(false)
+	print("OBS SOURCE ",Engine.get_process_frames()," ",gacha_craft_id," ",fresh_begin," ",built-fresh_begin," ",Time.get_ticks_usec()-built)
+	return kept''')
+    patch(dp,'var detail: Variant = reader.call("describe",item_id,false)','''var prior_join:=GACHA_GRAPHS.observed_join
+	var detail: Variant = reader.call("describe",item_id,false)
+	if item_id==754:
+		var total:=Time.get_ticks_usec()-read_start
+		var join:=GACHA_GRAPHS.observed_join-prior_join
+		print("OBS READ ",Engine.get_process_frames()," ",item_id," ",read_start," ",total," ",join," ",total-join)''')
+    if tag=='B':
+        patch(gp,'var task := WorkerThreadPool.add_task','print("OBS SUBMIT ",Engine.get_process_frames()," ",id," ",Time.get_ticks_usec())\n\tvar task := WorkerThreadPool.add_task')
+        patch(gp,'\t_freeze(graph)\n\tanswers.append(inspect.call(graph))','''	var work_start:=Time.get_ticks_usec()
+	_freeze(graph)
+	var frozen:=Time.get_ticks_usec()
+	answers.append(inspect.call(graph))
+	print("OBS WORK ",work_start," ",frozen-work_start," ",Time.get_ticks_usec()-frozen)''')
+        patch(gp,'if WorkerThreadPool.wait_for_task_completion(job.task) != OK or answers.size() != 1: return','''var ready:=WorkerThreadPool.is_task_completed(job.task)
+	var wait_from:=Time.get_ticks_usec()
+	var success:=WorkerThreadPool.wait_for_task_completion(job.task)
+	var waited:=Time.get_ticks_usec()-wait_from
+	observed_join+=waited
+	print("OBS JOIN ",Engine.get_process_frames()," ",job.id," ",wait_from," ",waited," ",ready)
+	if success!=OK or answers.size()!=1:return''')
     if tag=='A':patch(gp,'static var _pending: Dictionary = {}','static var _pending: Dictionary = {}\nstatic var _finishing: Dictionary = {}')
     else:
         patch(gp,'var canonical := _keep(job.builder)','var canonical := _keep(job.builder)\n\tprint("HANDOFF ",Engine.get_process_frames()," ",job.id," ",answers[0].missing.size()," ",answers[0].exclusions.size())')
@@ -87,6 +127,7 @@ def play(name,extra):
     lines=launch(name,['--script','res://'+action,'--','--source523-pack='+str(pack),'--pack='+str(pack/'ui'),'--mode=direct','--phone=1','--land=4','--x=33267','--y=32414']+extra)
     v={'trace':defaultdict(list),'graphs':[]}
     for line in lines:
+        if line.startswith("OBS "):print('PLAY obs',name,line[4:])
         if line.startswith('HANDOFF '):print('PLAY handoff',name,line[8:])
         if line.startswith('BODY '):
             body=json.loads(line[5:])
@@ -182,7 +223,9 @@ patch('scripts/ai_users/ai_user_service.gd','\tstate.ensure_roster(int(STATE.rul
 patch(action,'\troot.size = Vector2i(1280, 720)','\tseed(1794)\n\troot.size = Vector2i(1280, 720)')
 patch(action,'\tDROPS.probing=true','\tworld.rng.seed=1794\n\tDROPS.probing=true')
 trial=os.environ['TRIAL']
-schedule=[{'freeze':('freeze',359,300,'BAAB'),'fixed':('fixed',359,120,'ABBA')}[trial]]
+schedule=[{'queued':('queued',359,300,'ABBA'),'free':('free',359,300,'BAAB'),'immediate':('immediate',359,1,'ABBA')}[trial]]
+if trial in ['free','queued']:
+    (root/'override.cfg').write_text('[threading]\nworker_pool/max_threads=2\nworker_pool/low_priority_thread_ratio=0.5\n')
 
 cases={}
 for phase,npc,wait,order in schedule:
@@ -190,7 +233,7 @@ for phase,npc,wait,order in schedule:
         set_candidate(tag)
         name=tag+str(i)+'_'+str(npc)+'_'+phase
         print("PLAY begin",name)
-        v=play(name,["--idle="+str(wait),"--trigger="+phase,"--npc="+str(npc),"--seed=1791"])
+        v=play(name,["--idle="+str(wait),"--trigger="+("freeze" if phase in ("queued","free") else phase),"--park="+str(int(phase=="queued")),"--npc="+str(npc),"--seed=1791"])
         assert v['outcome']==[npc,1,1,293,{'다이아':7},True,0,True]
         assert v['floor']==[['다이아',7]]
         assert len(v['FOLLOW'])==240

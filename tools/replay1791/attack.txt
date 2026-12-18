@@ -51,6 +51,8 @@ func run() -> void:
 	var waive: Array = world.ITEM523_TELEPORT_WAIVE.duplicate() + ["MinLevel", "LandCondition", "CompetitionDungeonLand"]
 	# --mode=cover (shown loading cover), direct (no cover: a travel scroll's
 	# content523_enter_land) or stay (no travel: the boot map's first kills).
+	DROPS.GACHA_GRAPHS.saturated=arg("park","0")=="1"
+	print("OBS POOL ",ProjectSettings.get_setting("threading/worker_pool/max_threads")," ",DROPS.GACHA_GRAPHS.saturated)
 	DROPS.probing=true
 	var enter_us:=Time.get_ticks_usec()
 	var mode: String = arg("mode", "cover")
@@ -179,6 +181,8 @@ func run() -> void:
 		follow.append(Time.get_ticks_usec()-after)
 		after=Time.get_ticks_usec()
 	print("FOLLOW ",JSON.stringify(follow))
+	for task: int in DROPS.GACHA_GRAPHS.parked:
+		if WorkerThreadPool.wait_for_task_completion(task)!=OK:quit(1);return
 	if snapshots.size()>=1:
 		var document: Dictionary=snapshots[0][0]
 		var conditions: Dictionary=snapshots[0][1]
