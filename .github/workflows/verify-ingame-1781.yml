@@ -1,11 +1,11 @@
-name: Check the twenty remaining enclosed sites against fire occupancy and original declarations
+name: Verify live AUTO touch on the lowest level dense normal Aden territory with fixed resources
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: private-stage-1787-46
+  group: private-stage-1787-47
   cancel-in-progress: false
 jobs:
   review:
