@@ -1,4 +1,4 @@
-name: Test one ordered walk from 1794 under saturated workers, immediate demand and two partial reads
+name: Trace first field AI and separate actual AUTO pad touch, target, skill, roster, route, reward and reload
 on:
   push:
     branches: [validation/1791-cold-main-ab]
@@ -14,8 +14,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        trial: [queued, free, immediate, mid]
-    name: first-kill-${{ matrix.trial }}
+        trial: [touch, later]
+    name: auto-pad-${{ matrix.trial }}
     timeout-minutes: 90
     permissions:
       contents: read

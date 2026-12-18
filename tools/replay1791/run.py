@@ -3,7 +3,7 @@ from pathlib import Path
 from collections import defaultdict
 here=Path(__file__).parent
 base="989d2c24b3e6446cd35068492f03878f7e1acaf2"
-refs={'B':'7d6496620f7c92d0cfe7243fd43bddabcaae256d'}
+refs={'B':base}
 
 tmp=Path(os.environ['RUNNER_TEMP'])
 work=Path(tempfile.mkdtemp(dir=tmp))
@@ -27,7 +27,7 @@ def launch(name,options):
     errors=[s for s in lines if 'SCRIPT ERROR' in s or 'Parse Error' in s or s.startswith('ERROR:')]
     if p.returncode or errors:
         print('PLAY errors',name,p.returncode,len(errors))
-        for s in errors[:12]+[l for l in lines if l.startswith('ACTION ')]+lines[-10:]:print('PLAY diagnostic',s[:350])
+        for s in errors[:12]+[l for l in lines if l.startswith(('ACTION ','OBS '))][-28:]+lines[-10:]:print('PLAY diagnostic',s[:350])
     assert p.returncode==0 and not errors,name
     return lines
 subprocess.run(['python3','tools/ci_core.py','--stage',root,'--prepare-only','--godot',engine,'--logs',work/'logs'],check=True)
@@ -45,42 +45,11 @@ def set_candidate(tag):
         if path.startswith("scripts/"):
             (root/path).write_bytes(git("show",(base if tag=="A" else refs["B"])+":"+path))
     (root/"scripts/ai_users/ai_user_source_body.gd").write_bytes(git("show",base+":scripts/ai_users/ai_user_source_body.gd"))
+    for source in (gp,dp,'scripts/ai_users/ai_user_service.gd'):
+        (root/source).write_bytes(git('show',(base if tag=='A' else refs['B'])+':'+source))
     instrument_drops()
-    patch(gp,'static var _pending: Dictionary = {}','''static var _pending: Dictionary = {}
-static var observed_join:=0
-static var parked: Array=[]
-static var saturated:=false
-
-static func occupy_slot(index: int) -> void:
-	var t:=Time.get_ticks_usec()
-	OS.delay_msec(1050)
-	print("OBS PARK ",index," ",t," ",Time.get_ticks_usec())
-
-static func park_once() -> void:
-	if not saturated or not parked.is_empty():return
-	for n: int in 2:parked.append(WorkerThreadPool.add_task(occupy_slot.bind(n),true,"measure busy worker"))
-''')
-    patch(gp,'if not _pending.has("freeze"): _pending["freeze"] = [[_pending.result, 0]]','if not _pending.has("freeze"):\n\t\tpark_once()\n\t\t_pending["freeze"] = [[_pending.result, 0]]')
-    patch(gp,'var builder: Dictionary = _builder(gacha_craft_id)','var fresh_begin:=Time.get_ticks_usec()\n\tvar builder: Dictionary = _builder(gacha_craft_id)')
-    patch(gp,'return _keep(builder).duplicate(false)','''var built:=Time.get_ticks_usec()
-	var kept:=_keep(builder).duplicate(false)
-	print("OBS SOURCE ",Engine.get_process_frames()," ",gacha_craft_id," ",fresh_begin," ",built-fresh_begin," ",Time.get_ticks_usec()-built)
-	return kept''')
-    patch(dp,'var detail: Variant = reader.call("describe",item_id,false)','''var prior_join:=GACHA_GRAPHS.observed_join
-	var detail: Variant = reader.call("describe",item_id,false)
-	if item_id==754:
-		var total:=Time.get_ticks_usec()-read_start
-		var join:=GACHA_GRAPHS.observed_join-prior_join
-		print("OBS READ ",Engine.get_process_frames()," ",item_id," ",read_start," ",total," ",join," ",total-join)''')
+    instrument_ai()
     patch(gp,'static var _pending: Dictionary = {}','static var _pending: Dictionary = {}\nstatic var _finishing: Dictionary = {}')
-    if tag=='B':
-        patch(gp,'if not _pending.has("freeze"): _pending["freeze"] = {}','if not _pending.has("freeze"):\n\t\t\tpark_once()\n\t\t\t_pending["freeze"] = {}')
-        patch(gp,'while not build_step(gacha_craft_id, 0x7fffffff): pass','''var asked:=Time.get_ticks_usec()
-		var in_walk:=_pending.has("freeze")
-		var source_done: bool=_pending.finished
-		while not build_step(gacha_craft_id, 0x7fffffff): pass
-		print("OBS RESUME ",Engine.get_process_frames()," ",gacha_craft_id," ",in_walk," ",source_done," ",Time.get_ticks_usec()-asked)''')
-        patch(gp,'if _pending.has("book_step"):','if budget_usec==0x7fffffff:print("OBS SOURCE_REST ",Engine.get_process_frames()," ",gacha_craft_id," ",Time.get_ticks_usec()-started)\n\tif _pending.has("book_step"):')
     patch("scripts/ai_users/ai_user_source_body.gd","var configured: bool = preview.configure","var body_begin:=Time.get_ticks_usec()\n\tvar configured: bool = preview.configure")
     patch("scripts/ai_users/ai_user_source_body.gd","input_wait = []","print(\"BODY \",JSON.stringify([Engine.get_process_frames(),Time.get_ticks_usec()-body_begin,configured,preview.source_selection_status.get(\"sprite_id\",-1),preview.source_selection_status.get(\"role_actions\",{})]))\n\tinput_wait = []")
 def patch(path,old,new,all_matches=False):
@@ -102,7 +71,7 @@ def stats(values):
     return [len(v),round(statistics.mean(v)/1000,2),round(statistics.median(v)/1000,2),round(v[math.ceil(len(v)*.95)-1]/1000,2),round(max(v)/1000,2),sum(x>16000 for x in v),sum(x>50000 for x in v)]
 
 include("tests/qa_class_selection.gd")
-if os.environ['TRIAL']=='free':
+if os.environ['TRIAL']=='audit':
     for path in changed:
         (root/path).parent.mkdir(exist_ok=True,parents=True)
         (root/path).write_bytes(git("show",refs["B"]+":"+path))
@@ -119,7 +88,11 @@ def play(name,extra):
     lines=launch(name,['--script','res://'+action,'--','--source523-pack='+str(pack),'--pack='+str(pack/'ui'),'--mode=direct','--phone=1','--land=4','--x=33267','--y=32414']+extra)
     v={'trace':defaultdict(list),'graphs':[]}
     for line in lines:
-        if line.startswith("OBS "):print('PLAY obs',name,line[4:])
+        if line.startswith("OBS "):
+            print("PLAY obs",name,line[4:])
+            if line.startswith("OBS SAMPLES "):v.setdefault("events",[]).extend(json.loads(line[12:]))
+            if line.startswith("OBS IMPACT "):v.setdefault("impacts",[]).append(line.split()[3:])
+            if line.startswith("OBS SPAWN "):v.setdefault("spawn",[]).append(line.split(" ",3)[3])
         if line.startswith('HANDOFF '):print('PLAY handoff',name,line[8:])
         if line.startswith('BODY '):
             body=json.loads(line[5:])
@@ -148,7 +121,7 @@ def play(name,extra):
         if line.startswith('GRAPH '):v['graphs'].append(line)
         if line.startswith("ACTION "):
             print("PLAY",name,line[:820])
-            if line.startswith(("ACTION outcome ","ACTION elapsed ","ACTION floor ","ACTION definitions ","ACTION cachekey ","ACTION encoding ","ACTION itemcheck ")):v[line.split()[1]]=json.loads(line.split(' ',2)[2])
+            if line.startswith(("ACTION scenario ","ACTION toggles ","ACTION route ","ACTION outcome ","ACTION elapsed ","ACTION floor ","ACTION definitions ","ACTION cachekey ","ACTION encoding ","ACTION itemcheck ")):v[line.split()[1]]=json.loads(line.split(' ',2)[2])
         if line.startswith(('IDLE ','FRAMES ','FOLLOW ')):
             k,val=line.split(' ',1)
             v[k]=json.loads(val)
@@ -211,13 +184,37 @@ patch(action,'previous=click','HITCH._watching=true\n\tprevious=click')
 patch(action,'print("SLOW ",JSON.stringify(slow))','print("SLOW ",JSON.stringify([slow,HITCH._spans]))')
 
 patch('scripts/world.gd','\trng.randomize()','\trng.seed=1794')
-patch('scripts/ai_users/ai_user_service.gd','\tstate.ensure_roster(int(STATE.rule("population","roster_size",24)), player_level(), world.rng)','\tworld.rng.seed=1794\n\tstate.ensure_roster(int(STATE.rule("population","roster_size",24)), player_level(), world.rng)')
+patch('scripts/world.gd','FRAME_HITCH.detail("ai.tick", ai_users_started)','''FRAME_HITCH.detail("ai.tick", ai_users_started)
+	ai_users.observe("tick",ai_users_started)''')
+patch('scripts/world.gd','if has_meta("test_roll"):rng.state=get_meta("test_roll")','''if has_meta("test_roll"):
+		print("OBS IMPACT ",Engine.get_process_frames()," ",attack_kind," ",target.loot_source_identity.get("source_npc_id",-1))
+		rng.state=get_meta("test_roll")''')
+def instrument_ai():
+    svc="scripts/ai_users/ai_user_service.gd"
+    patch(svc,"var world: Node = null",'''var world: Node = null
+var observed: Array=[]
+func observe(label: String, t: int, always: bool=false) -> void:
+	var cost:=Time.get_ticks_usec()-t
+	if (always or cost>=600) and observed.size()<175:observed.append([Engine.get_process_frames(),label,cost,actors.size()])
+''')
+    for label,call in [('state','state.tick(delta)'),('society','_society_tick(delta)'),('raid','raid.tick(delta)'),('relocate','_relocate_far_users()'),('field','var position: Vector2 = _spawn_position()'),('roster','state.ensure_roster(int(STATE.rule("population","roster_size",24)), player_level(), world.rng)'),('population','for _i: int in range(count): spawn_one()')]:
+        pre='\t\t' if label=='relocate' else '\t'
+        old=pre+call+'\n'
+        patch(svc,old,pre+'var began_'+label+':=Time.get_ticks_usec()\n'+old+pre+'observe("'+label+'",began_'+label+(',true' if label in ['field','roster','population'] else '')+')\n')
+    patch(svc,'actor.configure(self, world, state.member(id), stats_for(state.member(id)))','''var stats_time:=Time.get_ticks_usec()
+	var combat_stats:=stats_for(state.member(id))
+	observe("stats",stats_time,true)
+	var configure_time:=Time.get_ticks_usec()
+	actor.configure(self, world, state.member(id), combat_stats)
+	observe("configure",configure_time,true)
+	print("OBS SPAWN ",Engine.get_process_frames()," ",id," ",JSON.stringify([actor.position.x,actor.position.y,combat_stats]))''',True)
+    patch(svc,'FRAME_HITCH.detail("ai.bodies", bodies_started)','FRAME_HITCH.detail("ai.bodies", bodies_started)\n\tobserve("bodies",bodies_started)')
+    patch(svc,'FRAME_HITCH.detail("ai.names", names_started)','FRAME_HITCH.detail("ai.names", names_started)\n\t\tobserve("names",names_started)')
+    patch(svc,'\tstate.ensure_roster(int(STATE.rule("population","roster_size",24)), player_level(), world.rng)','\tworld.rng.seed=1794\n\tstate.ensure_roster(int(STATE.rule("population","roster_size",24)), player_level(), world.rng)')
 patch(action,'\troot.size = Vector2i(1280, 720)','\tseed(1794)\n\troot.size = Vector2i(1280, 720)')
 patch(action,'\tDROPS.probing=true','\tworld.rng.seed=1794\n\tDROPS.probing=true')
 trial=os.environ['TRIAL']
-schedule=[{'queued':('queued',359,300,'BAAB'),'free':('free',359,300,'ABBA'),'immediate':('immediate',359,1,'BAAB'),'mid':('mid',359,87,'ABBA')}[trial]]
-if trial in ['free','queued']:
-    (root/'override.cfg').write_text('[threading]\nworker_pool/max_threads=2\nworker_pool/low_priority_thread_ratio=0.5\n')
+schedule=[{'touch':('touch',359,12,'AB'),'later':('later',359,100,'BA')}[trial]]
 
 cases={}
 for phase,npc,wait,order in schedule:
@@ -225,9 +222,11 @@ for phase,npc,wait,order in schedule:
         set_candidate(tag)
         name=tag+str(i)+'_'+str(npc)+'_'+phase
         print("PLAY begin",name)
-        v=play(name,["--idle="+str(wait),"--trigger="+("freeze" if phase in ("queued","free") else phase),"--park="+str(int(phase=="queued")),"--npc="+str(npc),"--seed=1791"])
-        assert v['outcome']==[npc,1,1,293,{'다이아':7},True,0,True]
-        assert v['floor']==[['다이아',7]]
+        v=play(name,["--idle="+str(wait),"--trigger="+phase,"--npc="+str(npc),"--seed=1791"])
+        assert v['outcome'][:2]==[npc,1] and v['outcome'][3:]==[293,{'다이아':7},True,0,True]
+        assert v['toggles']==[True,False] and len(v.get('impacts',[]))==1 and v['impacts'][0][-1]=='359'
+        assert v['scenario'][1]>0 and v['scenario'][3] and len(v['events'])>0
+        assert v['floor'] in ([],[['다이아',7]])
         assert len(v['FOLLOW'])==240
         through_save=[]
         for usec in v['FRAMES']:
@@ -248,7 +247,7 @@ for phase,npc,wait,order in schedule:
         assert v['definitions'][-1]==[] and 'missing_roll' not in v['definitions']
         assert v['cachekey'][1]==v['encoding'][0]==v['encoding'][1]
         assert len(v['encoding'][2])==11 and all(entry[-1] and entry[1] in ('warm','bind') for entry in v['encoding'][2])
-    for key in ['floor','outcome','definitions']:
+    for key in ['scenario','impacts','route','spawn','floor','outcome','definitions']:
         eq={str(v.get(key)) for v in selected.values()}
         print("PLAY equivalent",phase,npc,key,len(eq),list(eq)[:2])
         assert len(eq)==1 and 'None' not in eq
