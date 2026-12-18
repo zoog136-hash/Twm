@@ -1,11 +1,11 @@
-name: Verify live AUTO touch on the lowest level dense normal Aden territory with fixed resources
+name: Measure only player awarded AUTO hunts on normal low level nonboss slots
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: private-stage-1787-47
+  group: private-stage-1787-48
   cancel-in-progress: false
 jobs:
   review:
