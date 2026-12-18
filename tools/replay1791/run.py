@@ -3,8 +3,8 @@ from pathlib import Path
 from collections import defaultdict
 here=Path(__file__).parent
 base="8c29037089f49c88b0eb6882759b8a7805379960"
-refs={"A":"8c29037089f49c88b0eb6882759b8a7805379960","B":"126fbc3bd60c84fff65a0262f16f5556a1e6e1d5","D":"1c6b659b89f520c7416f0e8d222efd405eb32a80"}
-suites={'shop':'ABDDBAAB'}
+refs={"A":"8c29037089f49c88b0eb6882759b8a7805379960","B":"4bef9403d41bfb8c29c05d52d9afad98746b5646","D":"63cfd4abd4c6266060d99f4dd372d7a80a0388a1"}
+suites={'cards':'ABDDBA'}
 tmp=Path(os.environ['RUNNER_TEMP'])
 work=Path(tempfile.mkdtemp(dir=tmp))
 engine=tmp/'Godot_v4.7.2-stable_linux.x86_64'
@@ -45,9 +45,9 @@ def apply(tag):
     patch(ui+'source_pack.gd','original=cocos_premultiply(original)','var pma_at:=Time.get_ticks_usec()\n\t\t\t\toriginal=cocos_premultiply(original)\n\t\t\t\tFRAME_HITCH.detail("probe.plain_pma",pma_at)')
     patch(ui+'source_pack.gd','FRAME_HITCH.detail("ui.page_verified_decode",started)','FRAME_HITCH.detail("ui.page_verified_decode",started)\n\tFRAME_HITCH.detail("probe.page."+member.get_file(),started)')
     patch(ui+'sprite_scene.gd','var result: Dictionary=nested.configure(source_pack,member,inspection_only,project_binding.get("bindings",{}))','var child_at:=Time.get_ticks_usec()\n\tvar result: Dictionary=nested.configure(source_pack,member,inspection_only,project_binding.get("bindings",{}))\n\tFRAME_HITCH.detail("probe.config."+member.get_file(),child_at)')
-    shoprt='scripts/shop/source523_shop_runtime.gd'
-    patch(shoprt,'var identity: Dictionary=catalog.shelf_identity' if tag!='A' else 'var identity: Dictionary=_source_item_identity(int(row.ItemClassID))','var identity_at:=Time.get_ticks_usec()\n\t'+('var identity: Dictionary=catalog.shelf_identity' if tag!='A' else 'var identity: Dictionary=_source_item_identity(int(row.ItemClassID))'))
-    patch(shoprt,'if identity.get("excluded")==true and not clan_box:', 'preload("res://scripts/boot/frame_hitch_log.gd").detail("probe.identity",identity_at)\n\tif identity.get("excluded")==true and not clan_box:')
+    skill=ui+'source_main_skill_card_window.gd'
+    patch(skill,'static func spell_icon(spell_class_id: int) -> Dictionary:','static var spell_reads: int=0\nstatic func spell_icon(spell_class_id: int) -> Dictionary:\n\tspell_reads+=1')
+    patch(skill,'host.set_meta("skill_reel_icons",bound)','print("REEL_SLOTS ",spells," ",bound)\n\thost.set_meta("skill_reel_icons",bound)')
     patch('scripts/ui/source_card_presentation.gd','static func detail(record: Dictionary, acquired: bool, detail_view: bool = true) -> Dictionary:', '''static var count_calls:=0
 static func detail(record: Dictionary, acquired: bool, detail_view: bool = true) -> Dictionary:
 \tcount_calls+=1''')
@@ -75,12 +75,7 @@ patch(log,'if not _details.has(operation):', '''if sampling:
 \t\tactions[operation][0]+=elapsed
 \t\tactions[operation][1]+=1
 \tif not _details.has(operation):''')
-def candidate_checks():
-    candidate=git('show',refs['B']+':'+shop).decode()
-    block=candidate.split('\t# Check the compact listing')[1].split('\twindow.close()')[0]
-    block=block[block.index('\tvar ids:'):]
-    patch(shop,'\twindow.close()','\tif runtime.catalog.has_method("shelf_identity"):\n'+''.join('\t'+x+'\n' for x in block.splitlines())+'\twindow.close()')
-candidate_checks()
+
 patch(shop,'var initial: int=runtime.merchant_inventory_reads','assert(not synthetic)\n\tvar initial: int=runtime.merchant_inventory_reads\n\tbegin_input("shop")')
 patch(shop,'for i: int in 5:await process_frame','mark_input("enter")\n\tfor i: int in 5:await process_frame\n\tmark_input("ready")')
 patch(shop,'await _tap(paypoint)\n\tawait _tap(paypoint)','mark_input("prepay")\n\tawait _tap(paypoint)\n\tmark_input("paid")\n\tawait _tap(paypoint)\n\tend_input()\n\tprint("OUTCOME shelf ",JSON.stringify(offers,"",true,true).sha256_text()," ",offers.size())')
@@ -120,28 +115,24 @@ def run(suite,n,tag):
             obs.append(row)
             print('PLAY probe',name,row['name'],json.dumps(row['marks']),stats(row['frames']))
             if n<4:print('PLAY detail',name,row['name'],json.dumps(row['details']))
+    slots=[s for s in lines if s.startswith('REEL_SLOTS ')]
+    print('PLAY slots',name,len(slots),hashlib.sha256(str(slots).encode()).hexdigest(),sorted(set(s.split()[-1] for s in slots)))
+    assert slots
     sig=hashlib.sha256(str(outcomes).encode()).hexdigest()
     print('PLAY outcome',name,len(outcomes),sig,flush=True)
     assert ok and len(obs)==(1 if suite=='shop' else 12)
-    return sig,obs
+    return (sig,str(slots)),obs
 def report(suite,data):
     buckets=defaultdict(list)
     for tag,rows in data:
         for row in rows:
             group='shop' if suite=='shop' else ('first' if row['name'].endswith('-1') else 'next')
-            for bucket in [group,'all'] if suite!='shop' else [group]:
+            for bucket in [group,'all']+(['skill'] if '스킬' in row['name'] else []) if suite!='shop' else [group]:
                 for k,v in row['marks'].items():buckets[bucket,k,tag].append(v)
                 for k,v in row['details'].items():
                     if k.startswith(('card.ticket_reveal','ui.window_','store.','probe.','ui.page_','ui.scene_')):buckets[bucket,k,tag].append(v[0])
                 buckets[bucket,'frames',tag].extend(row['frames'])
     for k,v in sorted(buckets.items()):print('PLAY stats',*k,stats(v))
-apply('B')
-pages=launch('check-cold',['--script','res://tests/original_ui_page_cache_test.gd'])
-print('PLAY cache',[s[:300] for s in pages if 'ORIGINAL_UI_PAGE_CACHE_RESULT' in s])
-for manifest in (pack/'ui').rglob('original_ui.json'):
-    raw=manifest.read_bytes()
-    info=json.loads(raw)
-    print('PLAY atlas',hashlib.sha256(raw).hexdigest(),[(k,entry.get('bytes')) for k,entry in info.get('files',{}).items() if k.endswith(('Atlas_Texture2.png','Atlas_Texture4.png'))])
 for suite,order in suites.items():
     sigs=set()
     data=[]
@@ -152,3 +143,8 @@ for suite,order in suites.items():
     report(suite,data)
     print('PLAY equivalent',suite,len(sigs)==1)
     assert len(sigs)==1
+
+apply('B')
+(root/cards).write_text(Path(cards).read_text())
+for line in launch('refused',['--script','res://'+cards,'--','--source523-pack='+str(pack),'--pack='+str(pack/'ui'),'--retry-pack','--detail','--block-retry']):
+    if line.startswith('GACHA_SHORTCUT_RESULT '): print('PLAY refused',line[:420])
