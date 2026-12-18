@@ -43,7 +43,7 @@ for tag,sha in refs.items():
 def set_candidate(tag):
     for path in changed:
         if path.startswith("scripts/"):
-            (root/path).write_bytes(git("show",(base if tag=="A" else refs["B"])+":"+path))
+            (root/path).write_bytes(git("show",(base if tag=="A" else refs[tag])+":"+path))
     (root/"scripts/ai_users/ai_user_source_body.gd").write_bytes(git("show",base+":scripts/ai_users/ai_user_source_body.gd"))
     instrument_drops()
     patch(gp,'static var _pending: Dictionary = {}','''static var _pending: Dictionary = {}
