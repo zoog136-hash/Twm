@@ -48,7 +48,7 @@ import hashlib
 base='https://github.com/zoog136-hash/-/releases/download/playtest-latest/'
 def fetch(name):
     dest=tmp/name
-    run('curl','-fsSL','--retry','4','--retry-all-errors','-H','Cache-Control: no-cache',base+name,'-o',dest)
+    assert dest.is_file()
     return dest
 feed=fetch('update.json')
 info=json.loads(feed.read_bytes())
@@ -95,3 +95,44 @@ else:
     assert ota.is_plain_seed(pack) and ota.is_plain_seed(ota.read_pack(old))
     note('ordinary OTA verified. No approved startup ticket embedded. Same shell line and base pin as 1791.')
 note('public verified',official['version_name'],official['commit'])
+
+assert info['sealed'] is True
+replay.verify_publication(root,update,feed,commit,base,[tmp/'TWILIGHT.apk'])
+officialpack,proof_pin,proof=replay.reviewed_pack(root,update,ticket)
+assert ticket["reference"]["commit"]=="54922bb8aa755c35c32c85a73f2f56057418e3ce" and ota.digest(ota.encode(ticket))=="db99ed1fd6326ac1d931d3f30c42525b30ef172cb65061fdba19f362924a8921"
+note('verified runtime identity and proof',replay.runtime_identity(officialpack),ota.digest(ota.encode(ticket)))
+client,certificate,pin1=shell(tmp/'client1791.apk')
+interim,certificate2,pin2=shell(tmp/'client1792.apk')
+assert certificate==certificate2==signer and pin1==pin==proof_pin and json.loads(pin2)=={}
+for app in [client,interim]:
+    assert ota.pack_build(ota.read_pack(app))['compat_key']==official['compat_key']
+first=tmp/'interim/update.json'
+ordinary=tmp/'interim/twilight-update.pck'
+inter=ota.official_identity(first,ordinary)
+assert inter['version_code']==1792 and inter['compat_key']==official['compat_key']
+probe=Path(__file__).parent/'check_offer.gd'
+stage2=work/'next.gd'
+script=(root/'tools/boot/stage_startup_ota.gd').read_text()
+needle='or FileAccess.file_exists("user://update/active.json")'
+assert script.count(needle)==1
+stage2.write_text(script.replace(needle,'or updater.active.get("sha256","") != OS.get_environment("PROBE_SHA")'))
+def stage(client,target,feed,path,previous=''):
+    app=work/target
+    app.mkdir(exist_ok=True)
+    env=dict(os.environ,XDG_DATA_HOME=str(app/'data'),XDG_CONFIG_HOME=str(app/'config'),XDG_CACHE_HOME=str(app/'cache'),PROBE_SRC=src,PROBE_SHA=previous)
+    (app/'cache').mkdir(exist_ok=True)
+    step=stage2 if previous else root/'tools/boot/stage_startup_ota.gd'
+    cmd=[engine,'--headless','--main-pack',client,'--script']
+    if path:
+        out=subprocess.check_output(cmd+[step,'--',feed,path],cwd=app,env=env,text=True,stderr=subprocess.STDOUT,timeout=100)
+        assert 'STARTUP_OTA_STAGED '+ota.sha256(path) in out,out[-390:]
+    env.update(PROBE_SHA=ota.sha256(path) if path else '',PROBE_ALLOWED='no' if path==ordinary else 'yes')
+    result=subprocess.run(cmd+[probe],cwd=app,env=env,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=100)
+    note('client route',target,[l[:260] for l in result.stdout.splitlines() if l.startswith(('AUTH ','ERROR:','UNEXPECTED','SCRIPT ERROR:'))])
+    assert not result.returncode and 'AUTH ' in result.stdout and 'SCRIPT ERROR:' not in result.stdout
+stage(client,'chain',first,ordinary)
+stage(client,'chain',feed,update,inter['pck_sha256'])
+stage(client,'direct',feed,update)
+stage(interim,'interim',feed,update)
+stage(old,'fresh',None,None)
+note('published paths verified',official['version_name'],official['commit'])
