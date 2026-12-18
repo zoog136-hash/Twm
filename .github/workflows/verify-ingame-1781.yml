@@ -1,11 +1,11 @@
-name: Measure actual center notice lifetimes over original UI mount and three card results
+name: Isolate pre-ready grant and bounded notice retry away from the product branch
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: private-stage-1787-33
+  group: private-stage-1787-34
   cancel-in-progress: false
 jobs:
   review:
