@@ -5,8 +5,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: cold-1791-${{ github.run_id }}
-  cancel-in-progress: false
+  group: cold-1791-50282080688
+  cancel-in-progress: true
 jobs:
   review:
     if: github.repository == 'zoog136-hash/Twm' && github.ref == 'refs/heads/validation/1791-cold-main-ab'
