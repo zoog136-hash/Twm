@@ -1,4 +1,4 @@
-name: Join verified Store_All PNGs before first purchase and check frame tails
+name: Verify 1791 APK and recompute 445 startup entries for 126fbc3b
 on:
   push:
     branches: [validation/1791-cold-main-ab]
@@ -54,14 +54,67 @@ jobs:
           curl -L --fail --retry 2 -o "$RUNNER_TEMP/godot.zip" https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
           unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
           chmod +x "$RUNNER_TEMP/Godot_v4.7.2-stable_linux.x86_64"
-      - name: Validate installed map and resource paths
-        run: |
-          python3 tools/check_no_legacy_resources.py --root .
-          python3 tools/ci_core_map_pack.py --output "$RUNNER_TEMP/core-source-pack"
-      - name: Exercise independent game paths
+      - name: Read signed 1791 production artifacts
         env:
-          TWILIGHT_SOURCE_MAP_PACK: ${{ runner.temp }}/core-source-pack
-          PYTHONPATH: .review/tools/replay1791
+          GH_TOKEN: ${{ github.token }}
         run: |
-          set -eo pipefail
-          python3 -u .review/tools/replay1791/run.py 2>&1 | grep --line-buffered -E '^(PAIR_JOB |PLAY |Traceback|  File |ERROR:|SCRIPT ERROR:|[A-Za-z]+Error:|[[:space:]]+\^+)' | cut -c1-2500
+          set -euo pipefail
+          gh api "repos/zoog136-hash/-/releases/assets/899595204" -H 'Accept: application/octet-stream' > "$RUNNER_TEMP/twilight-update-1791.pck"
+          echo "b3b65f1accfc008f952f25e5f6a52bfff9f7027f3008a050a1319b7634316a4b  $RUNNER_TEMP/twilight-update-1791.pck" | sha256sum --check
+          gh api "repos/zoog136-hash/-/releases/assets/899595232" -H 'Accept: application/octet-stream' > "$RUNNER_TEMP/TWILIGHT.apk"
+          echo "81f55c48846a40d419f79fdfb432ba2b7491fa0cfb2433c7f4ba76b024fd484b  $RUNNER_TEMP/TWILIGHT.apk" | sha256sum --check
+          gh api "repos/zoog136-hash/-/releases/assets/899595558" -H 'Accept: application/octet-stream' > "$RUNNER_TEMP/update.json"
+          echo "99535f88b0fc80863a5798968133e9e0a2771a7233d58acd49022ce9be08f576  $RUNNER_TEMP/update.json" | sha256sum --check
+      - name: Use release export template and same Android toolchain
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/templates.tpz" "https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz"
+          tpl="$HOME/.local/share/godot/export_templates/4.7.2.stable"
+          mkdir -p "$tpl"
+          unzip -qj "$RUNNER_TEMP/templates.tpz" templates/android_release.apk templates/android_debug.apk -d "$tpl"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+          python3 tools/check_no_legacy_resources.py --root .
+          df -h .
+      - name: Configure Android SDK in Godot editor settings
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import os,re
+          p=Path.home()/'.config/godot/editor_settings-4.tres'
+          p.parent.mkdir(parents=True,exist_ok=True)
+          data=p.read_text() if p.exists() else '[gd_resource type="EditorSettings" format=3]\n\n[resource]\n'
+          if '[resource]' not in data:
+              data+='\n[resource]\n'
+          for key,value in [('export/android/android_sdk_path',os.environ['ANDROID_HOME']),('export/android/java_sdk_path',os.environ['JAVA_HOME'])]:
+              entry=key+' = "'+value.replace('\\','/')+'"'
+              reg=r'^'+re.escape(key)+r'\s*=.*$'
+              if re.search(reg,data,re.M):
+                  data=re.sub(reg,lambda _:entry,data,flags=re.M)
+              else:
+                  data+='\n'+entry+'\n'
+          p.write_text(data)
+          print('EDITOR_CONFIG_OK',p, 'bytes',p.stat().st_size)
+          for line in data.splitlines():
+              if line.startswith('export/android/'):print(line)
+          PY
+      - name: Verify unchanged APK identity and cold models with local main packs
+        shell: bash
+        run: |
+          set -euo pipefail
+          for revision in 126fbc3bd60c84fff65a0262f16f5556a1e6e1d5; do
+            git fetch --depth=1 --filter=blob:none --no-tags origin "$revision"
+            git worktree add --detach "$RUNNER_TEMP/test-$revision" "$revision"
+            (
+              cd "$RUNNER_TEMP/test-$revision"
+              git rev-parse HEAD
+              python3 tools/check_no_legacy_resources.py --root .
+              python3 -u "$GITHUB_WORKSPACE/.review/tools/replay1791/cold.py" "$revision" > "$RUNNER_TEMP/$revision.log" 2>&1 || {
+                grep -E '^(REVIEW|Traceback|  File |ERROR:|SCRIPT ERROR:|[A-Za-z]+Error:|published startup OTA:)' "$RUNNER_TEMP/$revision.log" | tail -48
+                find "$RUNNER_TEMP/proof-$revision" -name "*.log" -exec grep -E "^(SCRIPT ERROR:|ERROR:|FULLSTARTUP_FAIL)" {} + | tail -12 | cut -c1-220 || true
+                exit 1
+              }
+              grep '^REVIEW' "$RUNNER_TEMP/$revision.log"
+            )
+          done
