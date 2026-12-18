@@ -71,7 +71,11 @@ def play(name,extra):
     lines=launch(name,['--script','res://'+action,'--','--source523-pack='+str(pack),'--pack='+str(pack/'ui'),'--mode=direct','--phone=1','--land=4','--x=33267','--y=32414']+extra)
     v={'trace':defaultdict(list),'graphs':[]}
     for line in lines:
-        if line.startswith('BODY '):print('PLAY body',name,line[5:])
+        if line.startswith('BODY '):
+            body=json.loads(line[5:])
+            assert body[2] and body[3]>0
+            v.setdefault('bodies',[]).append(body)
+            print('PLAY body',name,line[5:])
         if line.startswith('MEASURE '):
             marks=json.loads(line[8:])
             v['marks']=marks
@@ -152,8 +156,12 @@ patch(hp,'static var _details: Dictionary = {}','static var _watching:=false\nst
 patch(action,'previous=click','HITCH._watching=true\n\tprevious=click')
 patch(action,'print("SLOW ",JSON.stringify(slow))','print("SLOW ",JSON.stringify([slow,HITCH._spans]))')
 
+patch('scripts/world.gd','\trng.randomize()','\trng.seed=1794')
+patch('scripts/ai_users/ai_user_service.gd','\tstate.ensure_roster(int(STATE.rule("population","roster_size",24)), player_level(), world.rng)','\tworld.rng.seed=1794\n\tstate.ensure_roster(int(STATE.rule("population","roster_size",24)), player_level(), world.rng)')
+patch(action,'\troot.size = Vector2i(1280, 720)','\tseed(1794)\n\troot.size = Vector2i(1280, 720)')
+patch(action,'\tDROPS.probing=true','\tworld.rng.seed=1794\n\tDROPS.probing=true')
 trial=os.environ['TRIAL']
-schedule=[{'freeze':('freeze',359,300,'ABBA'),'build':('build',359,300,'BAAB'),'control':('freeze',362,300,'BAAB')}[trial]]
+schedule=[{'freeze':('freeze',359,300,'ABBA'),'build':('build',359,300,'BAAB'),'reverse':('freeze',359,300,'BAAB')}[trial]]
 
 cases={}
 for phase,npc,wait,order in schedule:
@@ -164,13 +172,15 @@ for phase,npc,wait,order in schedule:
         v=play(name,["--idle="+str(wait),"--trigger="+phase,"--npc="+str(npc),"--seed=1791"])
         assert v['outcome'][0:2]==[npc,1] and v['outcome'][-3:]==[True,0,True]
         cases[name]=v
+        v['roles']=[body[2:] for body in v['bodies']]
+        print('PLAY ordered_roles',name,v['roles'])
         v['TOTAL']=[v['elapsed'][0]]+v['IDLE']+v['FRAMES']+v['FOLLOW']
         v['PIPE']=v['FRAMES']+v['FOLLOW']
     selected={n:v for n,v in cases.items() if n[2:]=='_'+str(npc)+'_'+phase}
     for key in ['floor','outcome','definitions']:
         eq={str(v.get(key)) for v in selected.values()}
         print("PLAY equivalent",phase,npc,key,len(eq),list(eq)[:2])
-        if key!='definitions':assert len(eq)==1 and 'None' not in eq
+        assert len(eq)==1 and 'None' not in eq
     for tag in 'AB':
         group=[v for n,v in selected.items() if n[0]==tag]
         for k in ['FRAMES','FOLLOW','PIPE','IDLE','TOTAL']:

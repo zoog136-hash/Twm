@@ -1,4 +1,4 @@
-name: First kill with one synchronous class bank versus 1794, opposite orders
+name: Control encounter seed and compare identical neighboring class roles through the first saved pickup
 on:
   push:
     branches: [validation/1791-cold-main-ab]
@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        trial: [freeze, build, control]
+        trial: [freeze, build, reverse]
     name: first-kill-${{ matrix.trial }}
     timeout-minutes: 90
     permissions:
