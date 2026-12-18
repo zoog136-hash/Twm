@@ -1,0 +1,37 @@
+const PERF=preload("res://scripts/boot/frame_hitch_log.gd")
+var measured_label: String
+var measured_start: int
+var measured_prior: int
+var measured_frames: Array=[]
+var measured_marks: Dictionary={}
+var measured_before: Dictionary={}
+func begin_input(label: String) -> void:
+	measured_before=PERF._details.duplicate(true)
+	measured_frames=[]
+	measured_marks={}
+	measured_label=label
+	measured_start=Time.get_ticks_usec()
+	measured_prior=measured_start
+	process_frame.connect(capture_tick)
+
+func capture_tick() -> void:
+	var instant:=Time.get_ticks_usec()
+	measured_frames.append(instant-measured_prior)
+	measured_prior=instant
+
+func mark_input(label: String) -> void:
+	measured_marks[label]=Time.get_ticks_usec()-measured_start
+
+func end_input() -> void:
+	mark_input("total")
+	process_frame.disconnect(capture_tick)
+	var tail:=Time.get_ticks_usec()-measured_prior
+	if tail>1000:measured_frames.append(tail)
+	var info: Dictionary={}
+	for k: String in PERF._details:
+		var row: Array=PERF._details[k]
+		var before: Array=measured_before.get(k,[0,0,0])
+		var elapsed: int=int(row[0])-int(before[0])
+		if elapsed>=500 and (k.begins_with("ui.") or k.begins_with("store.") or k.begins_with("card.") or k.begins_with("probe.")):
+			info[k]=[elapsed,int(row[1])-int(before[1])]
+	print("PROBE ",JSON.stringify({"name":measured_label,"marks":measured_marks,"frames":measured_frames,"details":info}))

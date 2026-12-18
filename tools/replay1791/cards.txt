@@ -1,0 +1,33 @@
+var measured_world: Node
+func use_pack(at: Vector2, label: String) -> void:
+	begin_input(label)
+	touch(at,true)
+	await process_frame
+	touch(at,false)
+	mark_input("return")
+	await process_frame
+	mark_input("next")
+	await frames(5)
+	var view: RefCounted=measured_world.hud.original_main_ui_controller.feature_window("card_gacha_result")
+	if view!=null and view.is_open():
+		var values: Array=[]
+		for card: Dictionary in view.results:
+			values.append([card.get("id"),card.get("name"),card.get("grade"),card.get("new"),card.get("bonus")])
+		print("OUTCOME ",label," ",JSON.stringify(values).sha256_text()," ",measured_world.source_shop.inventory_tickets.random.state)
+func turn_all(at: Vector2) -> void:
+	touch(at,true)
+	await process_frame
+	var started:=Time.get_ticks_usec()
+	touch(at,false)
+	measured_marks["open"]=Time.get_ticks_usec()-started
+	await process_frame
+	measured_marks["open_frame"]=Time.get_ticks_usec()-started
+	await frames(5)
+func visible_faces(window: RefCounted) -> bool:
+	var ok: bool=await settled(window)
+	var visible: bool=ok and window.is_open() and window._scene.is_visible_in_tree() and window.page_open() and window._pending_faces.is_empty()
+	end_input()
+	var state: Array=[measured_world.card_collections.totals,measured_world.card_collections._completed]
+	for field: String in ["str","dex","max_hp","max_mp","attack","defense","level","inventory_weight","carried_points","gold","card_collection_bonuses"]:state.append(measured_world.hud.character_state.get(field))
+	print("OUTCOME ",measured_label," ",JSON.stringify(state).sha256_text())
+	return visible

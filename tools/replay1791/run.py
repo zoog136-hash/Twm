@@ -1,0 +1,122 @@
+import json, re, os, math, sys, subprocess, shutil, hashlib, statistics, tempfile
+from pathlib import Path
+from collections import defaultdict
+here=Path(__file__).parent
+base="8c29037089f49c88b0eb6882759b8a7805379960"
+refs={"A":base,"S":"bf19060c5dab4bae7cb130482371f2b80b47ab14","C":"e32752132027bf06b47a3f62367174468589bd19"}
+suites={'shop':'ASSA','cards':'ACCA'}
+tmp=Path(os.environ['RUNNER_TEMP'])
+work=Path(tempfile.mkdtemp(dir=tmp))
+engine=tmp/'Godot_v4.7.2-stable_linux.x86_64'
+pack=tmp/'source523'
+root=work/'game'
+def git(*args):
+    return subprocess.check_output(['git',*args])
+assert git('rev-parse','HEAD').decode().strip()==base
+print('PLAY environment',base,os.environ['GITHUB_RUN_ID'],os.environ['RUNNER_OS'],os.environ['RUNNER_ARCH'],subprocess.check_output([engine,'--version'],text=True).strip())
+def launch(name,options):
+    profile=work/name
+    assert not profile.exists()
+    env=dict(os.environ,XDG_DATA_HOME=str(profile/'data'),XDG_CONFIG_HOME=str(profile/'config'),XDG_CACHE_HOME=str(profile/'cache'))
+    p=subprocess.run([engine,'--headless','--path',root,*options],cwd=root,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=680)
+    lines=p.stdout.splitlines()
+    errors=[s for s in lines if 'SCRIPT ERROR' in s or 'Parse Error' in s or s.startswith('ERROR:')]
+    if p.returncode or errors:
+        print('PLAY errors',name,p.returncode,len(errors))
+        for s in errors[:12]+lines[-10:]:print('PLAY diagnostic',s[:350])
+    assert p.returncode==0 and not errors,name
+    return lines
+subprocess.run(['python3','tools/ci_core.py','--stage',root,'--prepare-only','--godot',engine,'--logs',work/'logs'],check=True)
+launch('import',['--editor','--import','--quit'])
+changed=set()
+for tag,sha in refs.items():
+    if sha!=base:
+        subprocess.run(['git','fetch','--depth=1','--no-tags','--filter=blob:none','origin',sha],check=True)
+        diff=git('diff','--name-only',base,sha).decode().splitlines()
+        print('PLAY revision',tag,sha,diff)
+        assert all(p.endswith('.gd') and p.startswith(('scripts/','tests/')) for p in diff)
+        changed.update(diff)
+def apply(tag):
+    for path in sorted(changed):
+        (root/path).write_bytes(git('show',refs[tag]+':'+path))
+def patch(path,old,new,all_matches=False):
+    p=root/path
+    s=p.read_text()
+    assert s.count(old)==1 or (all_matches and old in s), (old,s.count(old))
+    p.write_text(s.replace(old,new))
+shop='tests/merchant_cart_weight_main_test.gd'
+cards='tests/card_gacha_fusion_shortcut_main_test.gd'
+def include(test):
+    p=root/test
+    p.parent.mkdir(exist_ok=True,parents=True)
+    if p.is_file():return
+    shutil.copyfile(test,p)
+    for rel in re.findall(r'res://(tests/[A-Za-z_0-9/]+\.gd)',p.read_text()):
+        if Path(rel).is_file():include(rel)
+for test in [shop,cards]:
+    include(test)
+    (root/test).write_text(Path(test).read_text()+'\n'+(here/'common.txt').read_text()+'\n')
+patch(shop,'var initial: int=runtime.merchant_inventory_reads','assert(not synthetic)\n\tvar initial: int=runtime.merchant_inventory_reads\n\tbegin_input("shop")')
+patch(shop,'for i: int in 5:await process_frame','mark_input("enter")\n\tfor i: int in 5:await process_frame\n\tmark_input("ready")')
+patch(shop,'await _tap(paypoint)\n\tawait _tap(paypoint)','mark_input("prepay")\n\tawait _tap(paypoint)\n\tmark_input("paid")\n\tawait _tap(paypoint)\n\tend_input()\n\tprint("OUTCOME shelf ",JSON.stringify(offers,"",true,true).sha256_text()," ",offers.size())')
+patch(cards,'await frames(20)\n\tworld.hud.card_fusion_requested','await frames(20)\n\tseed(1791)\n\tworld.source_shop.inventory_tickets.random.seed=1791\n\tmeasured_world=world\n\tworld.hud.card_fusion_requested')
+patch(cards,'else:await tap(point)','else:await use_pack(point,category+"-1")')
+patch(cards,'await tap(again)\n\t\t\tawait tap(again)','await use_pack(again,category+"-2")\n\t\t\tawait tap(again)')
+patch(cards,'await tap(again)\n\t\tawait frames(12)','await use_pack(again,category+"-3")\n\t\tawait frames(12)')
+patch(cards,'await settled(window)','await visible_faces(window)',True)
+patch(cards,'await tap(open_point)\n\tif "--quick"','await turn_all(open_point)\n\tif "--quick"')
+patch(cards,'await tap(window_point(window,"Nd_ButtonSet/Btn_Open"))','await turn_all(window_point(window,"Nd_ButtonSet/Btn_Open"))',True)
+patch(cards,'print("BAG_LAST "', 'print("OUTCOME last ",category," ",world.source_shop.inventory_tickets.random.state," ",int(world.inventory.get("다이아",0))-diamond)\n\t\tprint("BAG_LAST "')
+(root/cards).write_text((root/cards).read_text()+(here/'cards.txt').read_text())
+def stats(values):
+    v=sorted(values)
+    return [len(v),round(statistics.mean(v)/1000,2),round(statistics.median(v)/1000,2),round(v[math.ceil(len(v)*.95)-1]/1000,2),round(max(v)/1000,2),sum(x>16000 for x in v),sum(x>50000 for x in v)]
+def run(suite,n,tag):
+    apply(tag)
+    name=suite+str(n)+tag
+    print('PLAY start',name,flush=True)
+    path=shop if suite=='shop' else cards
+    args=['--combined-cart'] if suite=='shop' else ['--retry-pack','--native-retry','--quick']
+    options=['--script','res://'+path,'--','--source523-pack='+str(pack),'--pack='+str(pack/'ui')]
+    lines=launch(name,options+args)
+    marker='MERCHANT_CART_WEIGHT_RESULT ' if suite=='shop' else 'GACHA_SHORTCUT_RESULT '
+    ok=False
+    outcomes=[]
+    obs=[]
+    for line in lines:
+        if line.startswith(marker):
+            print('PLAY result',name,line[:420])
+            ok='skip_reason' not in line
+        if line.startswith(('OUTCOME ','SHOP_LIST_BENCH ')):
+            outcomes.append(line)
+            if suite=='shop':print('PLAY',name,line)
+        if line.startswith('PROBE '):
+            row=json.loads(line[6:])
+            obs.append(row)
+            print('PLAY probe',name,row['name'],json.dumps(row['marks']),stats(row['frames']))
+            if n<2:print('PLAY detail',name,row['name'],json.dumps(row['details']))
+    sig=hashlib.sha256(str(outcomes).encode()).hexdigest()
+    print('PLAY outcome',name,len(outcomes),sig,flush=True)
+    assert ok and len(obs)==(1 if suite=='shop' else 12)
+    return sig,obs
+def report(suite,data):
+    buckets=defaultdict(list)
+    for tag,rows in data:
+        for row in rows:
+            group='shop' if suite=='shop' else ('first' if row['name'].endswith('-1') else 'next')
+            for bucket in [group,'all'] if suite!='shop' else [group]:
+                for k,v in row['marks'].items():buckets[bucket,k,tag].append(v)
+                for k,v in row['details'].items():
+                    if k.startswith(('card.ticket_reveal','ui.window_','store.','probe.','ui.page_','ui.scene_')):buckets[bucket,k,tag].append(v[0])
+                buckets[bucket,'frames',tag].extend(row['frames'])
+    for k,v in sorted(buckets.items()):print('PLAY stats',*k,stats(v))
+for suite,order in suites.items():
+    sigs=set()
+    data=[]
+    for n,tag in enumerate(order):
+        sig,obs=run(suite,n,tag)
+        sigs.add(sig)
+        data.append((tag,obs))
+    report(suite,data)
+    print('PLAY equivalent',suite,len(sigs)==1)
+    assert len(sigs)==1
