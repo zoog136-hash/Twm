@@ -1,11 +1,11 @@
-name: Check original craft confirmation and mounted item message routes
+name: Check HUD chat and original notice after inventory and reel touches
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: private-stage-1787-20
+  group: private-stage-1787-21
   cancel-in-progress: false
 jobs:
   review:
