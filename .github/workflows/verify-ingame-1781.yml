@@ -1,11 +1,11 @@
-name: Verify all nine cold producers and field release against the same 1789 base
+name: Measure one natural release in original lobby sessions on fresh and cloned saves
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: private-stage-1787-41
+  group: private-stage-1787-42
   cancel-in-progress: false
 jobs:
   review:
