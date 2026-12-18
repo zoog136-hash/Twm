@@ -115,7 +115,7 @@ def play(name,extra):
         if line.startswith('GRAPH '):v['graphs'].append(line)
         if line.startswith("ACTION "):
             print("PLAY",name,line[:820])
-            if line.startswith(("ACTION outcome ","ACTION elapsed ","ACTION floor ","ACTION definitions ","ACTION cachekey ","ACTION itemcheck ")):v[line.split()[1]]=json.loads(line.split(' ',2)[2])
+            if line.startswith(("ACTION outcome ","ACTION elapsed ","ACTION floor ","ACTION definitions ","ACTION cachekey ","ACTION encoding ","ACTION itemcheck ")):v[line.split()[1]]=json.loads(line.split(' ',2)[2])
         if line.startswith(('IDLE ','FRAMES ','FOLLOW ')):
             k,val=line.split(' ',1)
             v[k]=json.loads(val)
@@ -132,6 +132,7 @@ ip="scripts/maps/idle_drop_read.gd"
 hp="scripts/boot/frame_hitch_log.gd"
 def instrument_drops():
     patch(dp,'static var _warm_graph_ids: Dictionary = {}','''static var _warm_graph_ids: Dictionary = {}
+static var memo_writer: Dictionary={}
 static var probing:=false
 static var marks: Array=[]
 static var reading:=0
@@ -141,6 +142,8 @@ static var initial_resume: Dictionary={}
 static func mark(label: String,npc: int,item_id: int,cost: int) -> void:
 	if probing and marks.size()<320:marks.append([Engine.get_process_frames(),label,npc,item_id,cost])
 ''')
+    patch(dp,'if not memo.has("admission"): memo.admission = _current_host_condition_admission(detail)','if not memo.has("admission"):\n\t\tmemo.admission = _current_host_condition_admission(detail)\n\t\tmemo_writer[id]="bind"')
+    patch(dp,'entry[2]["admission"] = _current_host_condition_admission(entry[0])','entry[2]["admission"] = _current_host_condition_admission(entry[0])\n\t\tmemo_writer[str(item_id)]="warm"')
     patch(dp,'var entry: Array = _current_item_entry(int(raw.ItemClassID))','''reading=npc_id
 			var read_us:=Time.get_ticks_usec()
 			var entry: Array = _current_item_entry(int(raw.ItemClassID))
@@ -179,7 +182,7 @@ patch('scripts/ai_users/ai_user_service.gd','\tstate.ensure_roster(int(STATE.rul
 patch(action,'\troot.size = Vector2i(1280, 720)','\tseed(1794)\n\troot.size = Vector2i(1280, 720)')
 patch(action,'\tDROPS.probing=true','\tworld.rng.seed=1794\n\tDROPS.probing=true')
 trial=os.environ['TRIAL']
-schedule=[{'freeze':('freeze',359,300,'ABBA'),'build':('build',359,300,'ABBA'),'fixed':('fixed',359,120,'BAAB')}[trial]]
+schedule=[{'early':('early',359,87,'BAAB'),'late':('late',359,145,'ABBA')}[trial]]
 
 cases={}
 for phase,npc,wait,order in schedule:
@@ -199,7 +202,8 @@ for phase,npc,wait,order in schedule:
     print("PLAY cache comparison",phase,len(cache_digests),sorted(cache_digests))
     for v in selected.values():
         assert v['definitions'][-1]==[] and 'missing_roll' not in v['definitions']
-        assert v['cachekey'][1] in v['definitions'][-3:-1] and set(v['definitions'][-3:-1])==cache_digests
+        assert v['cachekey'][1]==v['encoding'][0]==v['encoding'][1]
+        assert len(v['encoding'][2])==11 and all(entry[-1] and entry[1] in ('warm','bind') for entry in v['encoding'][2])
     for key in ['floor','outcome','definitions']:
         eq={str(v.get(key)) for v in selected.values()}
         print("PLAY equivalent",phase,npc,key,len(eq),list(eq)[:2])

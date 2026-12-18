@@ -1,4 +1,4 @@
-name: Verify full raw cache hashes for both Godot key types against every original condition and actual roll
+name: Replay each actual memo writer from raw evidence at 87 and 145 idle frames
 on:
   push:
     branches: [validation/1791-cold-main-ab]
@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        trial: [freeze, fixed]
+        trial: [early, late]
     name: first-kill-${{ matrix.trial }}
     timeout-minutes: 90
     permissions:
