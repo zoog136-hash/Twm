@@ -82,7 +82,34 @@ for a in ('scripts/world.gd','scripts/resources/current523_field_release.gd','te
     assert (root/a).read_bytes()==(source/a).read_bytes()
 bands=subprocess.check_output(['python3','tools/bake_producer_impact.py','--base',pinned['base'],'--head',pinned['trial']],text=True,cwd=source)
 print("PLAY",bands.replace('\n',' | ')[:600])
-assert 'BAKE_PRODUCER_IMPACT none' in bands and 'BAKE_CODE_KEY_IMPACT none' in bands
+assert 'BAKE_PRODUCER_IMPACT 1' in bands and 'scripts/world.gd -> world_initial_item_weights (item records)' in bands and 'BAKE_CODE_KEY_IMPACT none' in bands
+sys.path.insert(0,str(source/'tools/boot'))
+from build_startup_bakes import collect,REQUIRED
+import prepare_private_startup as prep
+opts=work/'options.json'
+opts.write_text(json.dumps(prep.make_options(pack)))
+probe=(source/'tools/boot/benchmark_full_startup.gd').read_text()
+(root/'tests/fullcold.gd').write_text(probe)
+models={}
+for mode in ['before','after']:
+    (root/'scripts/world.gd').write_text(original if mode=='before' else updated)
+    os.environ.update(TWILIGHT_ENTRY_OPTIONS=str(opts),TWILIGHT_ENTRY_RESULT=str(work/(mode+'.json')),TWILIGHT_FULLSTARTUP_CONDITION='first',TWILIGHT_FULLSTARTUP_MOVEMENT_PROBE='1',TWILIGHT_FULLSTARTUP_BAG_PROBE='1')
+    folder=work/('cold-'+mode)
+    ok,lines=launch(mode,root,cli('fullcold'),folder)
+    for line in lines:
+        if line.startswith(('FULLSTARTUP','SCRIPT ERROR','ERROR:')):print('PLAY',mode,line[:320])
+    assert ok and json.loads((work/(mode+'.json')).read_text())['ok']
+    cache=next((folder/'data').rglob('current523_bake'))
+    models[mode]={}
+    for name,(meta,datum) in collect(cache,only=REQUIRED).items():
+        with datum.open('rb') as stream:
+            digest=hashlib.sha256(stream.read()).hexdigest()
+        assert meta['sha256']==digest
+        models[mode][name]=meta
+        print('PLAY model',mode,name,meta['key'],digest,meta['bytes'])
+assert len(models['before'])==9 and models['before']==models['after']
+print('PLAY SEALED_COLD_KEYS_AND_CONTENT_EQUAL 9')
+for k in ('TWILIGHT_ENTRY_OPTIONS','TWILIGHT_ENTRY_RESULT','TWILIGHT_FULLSTARTUP_CONDITION','TWILIGHT_FULLSTARTUP_MOVEMENT_PROBE','TWILIGHT_FULLSTARTUP_BAG_PROBE'):os.environ.pop(k)
 assert test('trial','current523_npc_relation_index_test','NPC_RELATION_INDEX_RESULT',[],'bounded')
 assert test('trial','drop_idle_prewarm_main_test','DROP_IDLE_PREWARM_RESULT',[],'candidates')
 field=root/'scripts/maps/field_population.gd'

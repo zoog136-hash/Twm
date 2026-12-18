@@ -1,11 +1,11 @@
-name: Verify the exact drop release branch with actual Aden membership, resets and receipts
+name: Verify all nine cold producers and field release against the same 1789 base
 on:
   push:
     branches: [validation/1781-ingame-review]
 permissions:
   contents: read
 concurrency:
-  group: private-stage-1787-40
+  group: private-stage-1787-41
   cancel-in-progress: false
 jobs:
   review:
