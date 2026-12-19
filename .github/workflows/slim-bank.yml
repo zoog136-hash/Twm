@@ -1,0 +1,123 @@
+name: Slim the bank of a resource pack (no originals)
+# Applies zoog136-hash/- tools/lineagem_original/slim_bank_candidates.py (the
+# PR #1895 rule) to the bank of an existing resource pack release, without the
+# original client files: the raw candidates' literal declaration bodies move
+# to bank/audit/raw_candidates, the action JSON keeps the identity the game
+# reads, and the pack is rebuilt with build_client523_resource_pack.py.
+# The new pack is a DRAFT release (it holds original game files). This
+# workflow never deletes a release; it only removes its own runner scratch.
+on:
+  workflow_dispatch:
+    inputs:
+      code_ref: {description: 'zoog136-hash/- full commit SHA with slim_bank_candidates.py', required: true}
+      source_tag: {description: 'resource pack release whose bank is slimmed (other sections kept)', required: true, default: 'pack-4d97efbf'}
+permissions:
+  contents: write
+concurrency:
+  group: slim-bank
+  cancel-in-progress: false
+jobs:
+  slim:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - name: Free disk
+        run: |
+          # The extracted pack (~40 GB) and the rebuilt parts (~12 GB) need
+          # more than the default free space on /.
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost \
+            /usr/share/swift /usr/local/.ghcup /usr/local/share/powershell /usr/local/share/chromium /usr/local/lib/node_modules || true
+          sudo docker image prune -a -f >/dev/null 2>&1 || true
+          sudo swapoff -a 2>/dev/null; sudo rm -f /mnt/swapfile /swapfile 2>/dev/null || true
+          sudo mkdir -p /mnt/w && sudo chown "$USER" /mnt/w && chmod 700 /mnt/w
+          df -h / /mnt
+      - uses: actions/checkout@v4
+        with:
+          repository: zoog136-hash/-
+          ref: ${{ inputs.code_ref }}
+          path: code
+          sparse-checkout: |
+            tools/lineagem_original
+            tools/android
+      - name: Python packages of the bank tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install -q -r code/tools/lineagem_original/requirements.txt
+      - name: Download and extract the resource pack
+        env: {GH_TOKEN: '${{ github.token }}', SOURCE: '${{ inputs.source_tag }}'}
+        run: |
+          set -euo pipefail
+          cd /mnt/w; mkdir -p dl x
+          for n in $(gh release view "$SOURCE" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep '^twilight523-resources-'); do
+            gh release download "$SOURCE" -R "$GITHUB_REPOSITORY" -D dl -p "$n"
+            unzip -q -o "dl/$n" -d x; rm -f "dl/$n"
+          done
+          gh release download "$SOURCE" -R "$GITHUB_REPOSITORY" -D dl -p 'twilight523-addon-*.zip'
+          python3 -c "import json;d=json.load(open('x/source523/source523_pack.json'));print('source bank', d['bank']['manifest_sha256'])"
+          sha256sum x/source523/bank/manifest.json
+          rm -f x/source523/source523_part.json x/source523/source523_pack.json
+          du -sh x/source523/*; df -h /mnt
+      - name: Slim the bank
+        run: |
+          set -euo pipefail
+          cd /mnt/w
+          "$RUNNER_TEMP/venv/bin/python" "$GITHUB_WORKSPACE/code/tools/lineagem_original/slim_bank_candidates.py" \
+            --bank x/source523/bank | tee slim.json
+          sha256sum x/source523/bank/manifest.json
+      - name: Acceptance (every action pinned, transforms kept, audit present)
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, os
+          root = "/mnt/w/x/source523/bank"
+          m = json.load(open(f"{root}/manifest.json"))
+          want = {16975: 100, 18672: 78, 18674: 36, 18676: 78, 18678: 78, 18692: 79}
+          got = {k: len(m["actors"].get(f"sprite:{k}", {})) for k in want}
+          assert got == want, f"transform actions changed: {got}"
+          keys = ("literal_directives", "literal_references", "literal_actions",
+                  "native_action_registration", "native_literal_action_declarations")
+          count = 0
+          for actor, entries in m["actors"].items():
+              for action, entry in entries.items():
+                  body = open(f"{root}/{entry['path']}", "rb").read()
+                  assert hashlib.sha256(body).hexdigest() == entry["sha256"], entry["path"]
+                  record = json.loads(body)
+                  for row in record.get("source_proof", {}).get("raw_candidate_declarations", []):
+                      assert not any(k in row for k in keys), entry["path"]
+                  count += 1
+          index = json.load(open(f"{root}/audit/raw_candidates.json"))
+          for row in index["files"].values():
+              assert os.path.getsize(f"{root}/{row['path']}") == row["bytes"], row["path"]
+          s = json.load(open("/mnt/w/slim.json"))
+          print(json.dumps({"actions": count, "actors": len(m["actors"]), "members": len(m["members"]),
+                            "transform_actions": got, "audit_files": len(index["files"]),
+                            "action_gb_before": round(s["action_bytes_before"] / 1e9, 3),
+                            "action_gb_after": round(s["action_bytes_after"] / 1e9, 3),
+                            "audit_gb": round(s["audit_bytes"] / 1e9, 3)}))
+          PY
+      - name: Rebuild the resource pack with the slim bank
+        run: |
+          set -euo pipefail
+          cd /mnt/w; r=x/source523
+          "$RUNNER_TEMP/venv/bin/python" "$GITHUB_WORKSPACE/code/tools/android/build_client523_resource_pack.py" \
+            --tables $r/tables/source.zip --bank $r/bank --images $r/images --maps $r/maps \
+            --tiles $r/tiles --ui-icons $r/ui_icons --output out > report.json
+          python3 -c "import json;r=json.load(open('report.json'));print(r['pack_id']);[print(p) for p in r['parts']]"
+      - name: Publish draft release
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          set -euo pipefail
+          cd /mnt/w
+          id=$(python3 -c "import json;print(json.load(open('report.json'))['pack_id'][:8])")
+          bank=$(sha256sum x/source523/bank/manifest.json | cut -c1-64)
+          n=$(ls out/twilight523-resources-*.zip | wc -l)
+          tag="pack-$id"
+          gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 && { echo "$tag exists"; exit 1; }
+          gh release create "$tag" -R "$GITHUB_REPOSITORY" --target main --draft \
+            --title "리소스팩 $id ($n조각, bank 후처리 슬림화, 초안)" \
+            --notes "${{ inputs.source_tag }}의 bank를 game code ${{ inputs.code_ref }}의 slim_bank_candidates.py로 후처리(원본 클라이언트 없이, 감사 본문은 bank/audit로 이동). bank manifest $bank. 다른 섹션은 그대로. 초안: cook-actors, build-game-pack, seed, 게임 코드 핀이 끝나기 전에는 배포하지 않습니다."
+          gh release upload "$tag" -R "$GITHUB_REPOSITORY" out/twilight523-resources-*.zip dl/twilight523-addon-*.zip report.json slim.json
+          echo "published draft $tag (bank manifest $bank)"
+      - name: Runner scratch cleanup
+        if: always()
+        run: sudo rm -rf /mnt/w
