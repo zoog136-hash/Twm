@@ -92,6 +92,64 @@ jobs:
               for r, b in reasons.most_common(8): print(f"   reason {r}: {b/1e9:.3f} GB")
           delta("ABC", "AB"); delta("AB", "AB1"); delta("AB1", "A")
           PY
+      - name: Never drawn on the phone (counts and bytes only)
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE/code"
+          python3 - <<'PY'
+          # A kept bank member is never drawn on the phone when every sprite
+          # that owns it is used only through cooked consumers (each use label
+          # has a cook job kind; the phone refuses the raw fallback there,
+          # cooked_actor_store.gd phone_required) and at least one of those uses
+          # has no cooked entry (so phone_exclusions kept it). Any owner with a
+          # use that has no cooked path (ground item, map object, emblem, run
+          # body, unlisted column) keeps the member: it can be drawn raw.
+          import collections, json, os, sys, zipfile
+          from pathlib import Path
+          sys.path.insert(0, "tools/pack")
+          import usage_static as U
+          pack = Path("/mnt/w/src"); cooked = Path("/mnt/w/ck/source523/cooked")
+          usage = U.Usage(pack)
+          with zipfile.ZipFile(pack / "tables/source.zip") as tables:
+              usage.whole()
+              usage.bank(tables, Path("/mnt/w/actors.json"), "ABC")
+          phone = U.phone_exclusions(usage, cooked)
+          kept = {m for m in usage.bank_owners if m in usage.reasons and m not in phone["excluded"]}
+          def raw_use(label):
+              return not U.label_kinds(label)
+          def covered(label, sprite):
+              kinds = U.label_kinds(label) or set()
+              return any(usage.job_cooked.get((k, sprite)) for k in kinds)
+          never, needed = collections.Counter(), collections.Counter()
+          never_by, needed_by = collections.Counter(), collections.Counter()
+          never_sprites = set()
+          size = lambda m: os.path.getsize(pack / m)
+          for member in kept:
+              owners = usage.bank_owners[member]
+              labels = {(s, l) for s in owners for l in usage.sprite_contexts.get(s, ())}
+              kind = "json" if member.endswith(".json") else "sp2"
+              raw = [l for s, l in labels if raw_use(l)]
+              if raw:
+                  needed[kind] += size(member)
+                  needed_by[sorted(raw)[0]] += size(member)
+                  continue
+              # every use goes through a cooked consumer; it is kept only because
+              # some use lacks its cooked entry -> the phone shows nothing there.
+              never[kind] += size(member)
+              never_sprites.update(owners)
+              for s, l in labels:
+                  if not covered(l, s):
+                      never_by[l] += size(member)
+                      break
+          G = 1e9
+          print(f"KEPT bank {sum(size(m) for m in kept)/G:.3f} GB ({len(kept)} members)")
+          print(f"NEVER_DRAWN {sum(never.values())/G:.3f} GB  json {never['json']/G:.3f}  sp2 {never['sp2']/G:.3f}  owner sprites {len(never_sprites)}")
+          print(f"NEEDED_RAW  {sum(needed.values())/G:.3f} GB  json {needed['json']/G:.3f}  sp2 {needed['sp2']/G:.3f}")
+          print("NEVER_DRAWN by first uncovered use (label: GB)")
+          for l, b in never_by.most_common(25): print(f"   {l}: {b/G:.3f}")
+          print("NEEDED_RAW by raw use (label: GB)")
+          for l, b in needed_by.most_common(25): print(f"   {l}: {b/G:.3f}")
+          PY
       - name: Runner scratch cleanup
         if: always()
         run: sudo rm -rf /mnt/w
