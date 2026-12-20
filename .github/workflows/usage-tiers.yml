@@ -97,14 +97,15 @@ jobs:
           set -euo pipefail
           cd "$GITHUB_WORKSPACE/code"
           python3 - <<'PY'
-          # A kept bank member is never drawn on the phone when every sprite
-          # that owns it is used only through cooked consumers (each use label
-          # has a cook job kind; the phone refuses the raw fallback there,
-          # cooked_actor_store.gd phone_required) and at least one of those uses
-          # has no cooked entry (so phone_exclusions kept it). Any owner with a
-          # use that has no cooked path (ground item, map object, emblem, run
-          # body, unlisted column) keeps the member: it can be drawn raw.
-          import collections, json, os, sys, zipfile
+          # The phone refuses the original fallback only when the sprite's
+          # cooked bundle FILE exists but lacks the requested entry
+          # (cooked_actor_store.gd raw_fallback_refused: entry_absent/broken).
+          # A use whose bundle file is absent keeps the original path and can
+          # be drawn raw. So a kept bank member is never drawn only when every
+          # owner sprite's every use has a cook kind AND, for every kind that
+          # use may go through, the bundle file actors/<prefix>_<sprite>.twca
+          # exists (covered, or refused). Anything else is kept.
+          import collections, os, sys, zipfile
           from pathlib import Path
           sys.path.insert(0, "tools/pack")
           import usage_static as U
@@ -115,40 +116,43 @@ jobs:
               usage.bank(tables, Path("/mnt/w/actors.json"), "ABC")
           phone = U.phone_exclusions(usage, cooked)
           kept = {m for m in usage.bank_owners if m in usage.reasons and m not in phone["excluded"]}
-          def raw_use(label):
-              return not U.label_kinds(label)
-          def covered(label, sprite):
-              kinds = U.label_kinds(label) or set()
-              return any(usage.job_cooked.get((k, sprite)) for k in kinds)
-          never, needed = collections.Counter(), collections.Counter()
-          never_by, needed_by = collections.Counter(), collections.Counter()
-          never_sprites = set()
+          bundles = {p.name for p in cooked.glob("*/actors/*.twca")}
+          PREFIX = {"npc": "npc", "town": "npc", "class": "class", "transform": "transform",
+                    "doll": "doll", "relic": "relic", "effect": "overlay"}
+          def bundle(kind, sprite):
+              return f"{PREFIX[kind]}_{sprite}.twca" in bundles
+          def entry(kind, sprite):
+              return bool(usage.job_cooked.get((kind, sprite)))
+          def use_refused_or_covered(label, sprite):
+              kinds = U.label_kinds(label)
+              return bool(kinds) and all(bundle(k, sprite) for k in kinds)
+          G = 1e9
           size = lambda m: os.path.getsize(pack / m)
+          never, raw_kind, raw_bundle = collections.Counter(), collections.Counter(), collections.Counter()
+          never_by = collections.Counter(); pattern_17821 = set(); never_sprites = set()
           for member in kept:
               owners = usage.bank_owners[member]
-              labels = {(s, l) for s in owners for l in usage.sprite_contexts.get(s, ())}
               kind = "json" if member.endswith(".json") else "sp2"
-              raw = [l for s, l in labels if raw_use(l)]
-              if raw:
-                  needed[kind] += size(member)
-                  needed_by[sorted(raw)[0]] += size(member)
-                  continue
-              # every use goes through a cooked consumer; it is kept only because
-              # some use lacks its cooked entry -> the phone shows nothing there.
-              never[kind] += size(member)
-              never_sprites.update(owners)
-              for s, l in labels:
-                  if not covered(l, s):
+              uses = [(s, l) for s in owners for l in usage.sprite_contexts.get(s, ())]
+              if not uses or any(not U.label_kinds(l) for s, l in uses):
+                  raw_kind[kind] += size(member); continue
+              if not all(use_refused_or_covered(l, s) for s, l in uses):
+                  raw_bundle[kind] += size(member); continue
+              never[kind] += size(member); never_sprites.update(owners)
+              for s, l in uses:
+                  if not all(entry(k, s) for k in U.label_kinds(l)):
                       never_by[l] += size(member)
+                      # Same shape as the 12-09 phone gate case (17821): the
+                      # bundle holds another entry of this sprite, this use none.
+                      pattern_17821.add(s)
                       break
-          G = 1e9
           print(f"KEPT bank {sum(size(m) for m in kept)/G:.3f} GB ({len(kept)} members)")
           print(f"NEVER_DRAWN {sum(never.values())/G:.3f} GB  json {never['json']/G:.3f}  sp2 {never['sp2']/G:.3f}  owner sprites {len(never_sprites)}")
-          print(f"NEEDED_RAW  {sum(needed.values())/G:.3f} GB  json {needed['json']/G:.3f}  sp2 {needed['sp2']/G:.3f}")
-          print("NEVER_DRAWN by first uncovered use (label: GB)")
+          print(f"RAW_NO_COOK_KIND {sum(raw_kind.values())/G:.3f} GB  json {raw_kind['json']/G:.3f}  sp2 {raw_kind['sp2']/G:.3f}  (a use without a cook kind: drawn raw or undecided)")
+          print(f"RAW_NO_BUNDLE {sum(raw_bundle.values())/G:.3f} GB  json {raw_bundle['json']/G:.3f}  sp2 {raw_bundle['sp2']/G:.3f}  (cook kind but no bundle file: drawn raw on the phone)")
+          print(f"PATTERN_17821 sprites {len(pattern_17821)} (bundle with another entry, this use refused)")
+          print("NEVER_DRAWN by first refused use (label: GB)")
           for l, b in never_by.most_common(25): print(f"   {l}: {b/G:.3f}")
-          print("NEEDED_RAW by raw use (label: GB)")
-          for l, b in needed_by.most_common(25): print(f"   {l}: {b/G:.3f}")
           PY
       - name: Runner scratch cleanup
         if: always()
