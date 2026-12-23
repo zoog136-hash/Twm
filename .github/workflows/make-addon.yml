@@ -1,7 +1,8 @@
 name: Make game pack add-on
 # An incremental add-on for one game pack (zoog136-hash/- tools/pack/
 # make_addon_pack.py): original members picked from published ZIPs and/or a
-# regenerated startup seed shard. Bound to the base game pack id; published as
+# regenerated startup seed shard and/or actors cooked after that game pack.
+# Bound to the base game pack id; published as
 # a DRAFT release next to it.
 on:
   workflow_dispatch:
@@ -11,6 +12,7 @@ on:
       from_tag: {description: 'release whose ZIPs members are picked from (empty = none)', required: false, default: 'pack-bdc7c281'}
       members: {description: 'members JSON path in code_ref (empty = none)', required: false, default: ''}
       startup_tag: {description: 'regenerated startup shard release (empty = none)', required: false, default: ''}
+      cooked_tag: {description: 'cook-actors release (with actors and release_suffix) whose new actors are added (empty = none)', required: false, default: ''}
       sections: {description: 'SECTION=ROOT=ASSET of from_tag, space separated (e.g. ui=ui51=twilight523-addon-ui52.zip); empty = none', required: false, default: ''}
       name: {description: 'release suffix, e.g. a1', required: true}
 permissions:
@@ -40,6 +42,7 @@ jobs:
           BASE: ${{ inputs.base_tag }}
           FROM: ${{ inputs.from_tag }}
           STARTUP: ${{ inputs.startup_tag }}
+          COOKED: ${{ inputs.cooked_tag }}
           MEMBERS: ${{ inputs.members }}
           SECTIONS: ${{ inputs.sections }}
         run: |
@@ -54,6 +57,10 @@ jobs:
             gh release download "$FROM" -R "$GITHUB_REPOSITORY" -D sections -p "$asset"
           done
           [ -z "$STARTUP" ] || gh release download "$STARTUP" -R "$GITHUB_REPOSITORY" -D startup -p 'twilight523-startup-*.zip'
+          # Every part and the cook record: make_addon_pack.py checks each part
+          # against the record, and the record's bank against the base pack's.
+          [ -z "$COOKED" ] || gh release download "$COOKED" -R "$GITHUB_REPOSITORY" -D cooked -p 'twilight523-cooked-*.zip' -p cooked_manifest.json
+          df -h /mnt
       - name: Make
         env: {MEMBERS: '${{ inputs.members }}', SECTIONS: '${{ inputs.sections }}'}
         run: |
@@ -63,6 +70,8 @@ jobs:
           for z in base/*.zip; do args+=(--base-zip "$z"); done
           for z in from/*.zip; do [ -e "$z" ] && args+=(--from-zip "$z"); done
           for z in startup/*.zip; do [ -e "$z" ] && args+=(--startup-zip "$z"); done
+          for z in cooked/*.zip; do [ -e "$z" ] && args+=(--cooked-zip "$z"); done
+          [ ! -e cooked/cooked_manifest.json ] || args+=(--cooked-record cooked/cooked_manifest.json)
           [ -z "$MEMBERS" ] || args+=(--members "$GITHUB_WORKSPACE/code/$MEMBERS")
           for spec in $SECTIONS; do
             section="${spec%%=*}"; rest="${spec#*=}"; root="${rest%%=*}"; asset="${rest#*=}"
