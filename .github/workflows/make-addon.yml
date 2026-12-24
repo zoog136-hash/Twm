@@ -12,7 +12,7 @@ on:
       from_tag: {description: 'release whose ZIPs members are picked from (empty = none)', required: false, default: 'pack-bdc7c281'}
       members: {description: 'members JSON path in code_ref (empty = none)', required: false, default: ''}
       startup_tag: {description: 'regenerated startup shard release (empty = none)', required: false, default: ''}
-      cooked_tag: {description: 'cook-actors release (with actors and release_suffix) whose new actors are added (empty = none)', required: false, default: ''}
+      cooked_tag: {description: 'cook-actors releases (with actors and release_suffix) whose new actors are added, space separated (empty = none)', required: false, default: ''}
       sections: {description: 'SECTION=ROOT=ASSET of from_tag, space separated (e.g. ui=ui51=twilight523-addon-ui52.zip); empty = none', required: false, default: ''}
       name: {description: 'release suffix, e.g. a1', required: true}
 permissions:
@@ -58,9 +58,12 @@ jobs:
             gh release download "$FROM" -R "$GITHUB_REPOSITORY" -D sections -p "$asset"
           done
           [ -z "$STARTUP" ] || gh release download "$STARTUP" -R "$GITHUB_REPOSITORY" -D startup -p 'twilight523-startup-*.zip'
-          # Every part and the cook record: make_addon_pack.py checks each part
-          # against the record, and the record's bank against the base pack's.
-          [ -z "$COOKED" ] || gh release download "$COOKED" -R "$GITHUB_REPOSITORY" -D cooked -p 'twilight523-cooked-*.zip' -p cooked_manifest.json
+          # Every part and the cook record of each release: make_addon_pack.py
+          # checks each part against its record, and its bank against the base's.
+          for tag in $COOKED; do
+            [[ "$tag" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "bad cooked tag: $tag"; exit 1; }
+            gh release download "$tag" -R "$GITHUB_REPOSITORY" -D "cooked/$tag" -p 'twilight523-cooked-*.zip' -p cooked_manifest.json
+          done
           df -h /mnt
       - name: Make
         env: {MEMBERS: '${{ inputs.members }}', SECTIONS: '${{ inputs.sections }}'}
@@ -71,8 +74,7 @@ jobs:
           for z in base/*.zip; do args+=(--base-zip "$z"); done
           for z in from/*.zip; do [ -e "$z" ] && args+=(--from-zip "$z"); done
           for z in startup/*.zip; do [ -e "$z" ] && args+=(--startup-zip "$z"); done
-          for z in cooked/*.zip; do [ -e "$z" ] && args+=(--cooked-zip "$z"); done
-          [ ! -e cooked/cooked_manifest.json ] || args+=(--cooked-record cooked/cooked_manifest.json)
+          for d in cooked/*/; do [ ! -d "$d" ] || args+=(--cooked-dir "$d"); done
           [ -z "$MEMBERS" ] || args+=(--members "$GITHUB_WORKSPACE/code/$MEMBERS")
           for spec in $SECTIONS; do
             section="${spec%%=*}"; rest="${spec#*=}"; root="${rest%%=*}"; asset="${rest#*=}"
