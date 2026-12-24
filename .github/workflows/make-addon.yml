@@ -33,6 +33,7 @@ jobs:
           path: code
           sparse-checkout: |
             tools/pack
+            tools/ui
             scripts/boot
             scripts/resources/cooked_actor_format.gd
             data/pack
