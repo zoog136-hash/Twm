@@ -15,6 +15,8 @@ on:
       cooked_tag: {description: 'cook-actors releases (with actors and release_suffix) whose new actors are added, space separated (empty = none)', required: false, default: ''}
       sections: {description: 'SECTION=ROOT=ASSET of from_tag, space separated (e.g. ui=ui51=twilight523-addon-ui52.zip); empty = none', required: false, default: ''}
       name: {description: 'release suffix, e.g. a1', required: true}
+      label: {description: 'second, smaller file in an existing draft release: file name ending, e.g. from-a13 (empty = the main file)', required: false, default: ''}
+      note: {description: 'with label: who that file is for, put at the top of the release text', required: false, default: ''}
 permissions:
   contents: write
 jobs:
@@ -86,12 +88,28 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BASE: ${{ inputs.base_tag }}
           NAME: ${{ inputs.name }}
+          LABEL: ${{ inputs.label }}
+          NOTE: ${{ inputs.note }}
         run: |
           set -euo pipefail
           cd /mnt/w
           [[ "$NAME" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "name: lower-case letters, digits, -"; exit 1; }
           tag="$BASE-addon-$NAME"
           id=$(python3 -c "import json;print(json.load(open('out/addon_pack_report.json'))['addon_id'][:8])")
+          if [ -n "$LABEL" ]; then
+            # A second file for the same release: own names, so the main zip and
+            # its report stay, and a first line that says who it is for.
+            [[ "$LABEL" =~ ^[a-z0-9][a-z0-9-]{0,30}$ && -n "$NOTE" ]] || { echo "label: lower-case letters, digits, -; and a note"; exit 1; }
+            [ "$(gh release view "$tag" -R "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true ] || { echo "no draft release $tag"; exit 1; }
+            zips=(out/twilight523-addon-*.zip); [ ${#zips[@]} = 1 ] || { echo "a labelled add-on is one file"; exit 1; }
+            file="twilight523-addon-$id-$LABEL.zip"; report="addon_pack_report-$LABEL.json"
+            mv "${zips[0]}" "out/$file"
+            FILE="$file" python3 -c "import json,os,sys;r=json.load(open('out/addon_pack_report.json'));r['parts'][0]['file']=os.environ['FILE'];json.dump(r,open('out/'+sys.argv[1],'w'),ensure_ascii=False,indent=1)" "$report"
+            gh release upload "$tag" -R "$GITHUB_REPOSITORY" "out/$file" "out/$report"
+            { printf '**%s** — %s\n\n' "$file" "$NOTE"; gh release view "$tag" -R "$GITHUB_REPOSITORY" --json body --jq .body; } > notes.md
+            gh release edit "$tag" -R "$GITHUB_REPOSITORY" --notes-file notes.md
+            exit 0
+          fi
           gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$tag" -R "$GITHUB_REPOSITORY" --target main --draft \
             --title "추가 팩 $id ($BASE 전용, 초안)" --notes "게임 팩 $BASE 에만 설치됩니다. 앱 설정의 추가 리소스 설치에서 조각을 한꺼번에 선택하세요."
           gh release upload "$tag" -R "$GITHUB_REPOSITORY" --clobber out/twilight523-addon-*.zip out/addon_pack_report.json
