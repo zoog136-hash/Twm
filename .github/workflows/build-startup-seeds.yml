@@ -13,6 +13,7 @@ on:
       source_tag: {description: 'original pack release', required: true, default: 'pack-bdc7c281'}
       addons: {description: 'add-on assets of source_tag', required: true, default: 'twilight523-addon-ui52.zip,twilight523-addon-world-links.zip,twilight523-addon-equipment-smelt.zip'}
       release_tag: {description: 'new draft release for the seeds (must not exist)', required: true}
+      base_startup_tag: {description: 'published base seed to keep (e.g. startup-523.2490): the release then holds its archives unchanged plus one archive of changes; empty = a full seed', required: false, default: ''}
 permissions:
   contents: write
 jobs:
@@ -82,6 +83,21 @@ jobs:
           cd /mnt/w/seeds
           sha256sum twilight523-startup-*.zip source523_seed.json | tee /mnt/w/sums.txt
           python3 -c "import json;d=json.load(open('source523_seed.json'));print('SEED_SOURCE',d['source']);[print('SEED_ARCHIVE',json.dumps(a,sort_keys=True)[:400]) for a in d['archives']]"
+      - name: Keep the base seed, add only the changes
+        if: inputs.base_startup_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ inputs.base_startup_tag }}
+        run: |
+          set -euo pipefail
+          [[ "$BASE" =~ ^startup-523\.[0-9]+$ ]] || { echo "bad base tag: $BASE"; exit 1; }
+          cd /mnt/w; mkdir base
+          gh release download "$BASE" -R "$GITHUB_REPOSITORY" -D base -p 'twilight523-startup-*.zip' -p source523_seed.json
+          python3 "$GITHUB_WORKSPACE/code/tools/boot/build_startup_delta.py" --base base --new seeds --output delta
+          # verification.json is the full seed's own cold start.
+          cp seeds/verification.json delta/
+          mv seeds full && mv delta seeds
+          cd seeds && sha256sum twilight523-startup-*.zip source523_seed.json | tee /mnt/w/sums.txt
       - name: Publish draft release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -93,5 +109,5 @@ jobs:
           gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target main --draft \
             --title "시작 준비 자료 $TAG (검증 전 초안)" \
             --notes "TWILIGHT 523 시작 준비 자료(게임 코드 $CODE_REF). 게임 팩 빌드의 startup_tag 입력으로 씁니다. 게임 코드 핀과 첫 부팅 seed hit 확인 전에는 배포하지 않습니다."
-          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" twilight523-startup-*.zip source523_seed.json verification.json /mnt/w/sums.txt
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" twilight523-startup-*.zip source523_seed.json verification.json $(ls startup_delta.json 2>/dev/null || true) /mnt/w/sums.txt
           echo "published draft $TAG"
